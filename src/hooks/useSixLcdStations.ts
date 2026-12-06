@@ -97,6 +97,9 @@ export function useSixLcdStations(autoConnect = false) {
         if (parsed.countersReset) {
           nextCounters = { ...INITIAL_COUNTERS };
         }
+        if (parsed.countersPatch) {
+          nextCounters = { ...nextCounters, ...parsed.countersPatch };
+        }
 
         let nextFailMsg = slot.failMessage;
         if (parsed.failMessage) nextFailMsg = parsed.failMessage;

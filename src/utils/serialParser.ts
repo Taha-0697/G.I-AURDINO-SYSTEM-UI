@@ -39,6 +39,7 @@ export function classifyLogLevel(line: string): SerialLogEntry["level"] {
 
 export interface ParsedLineResult {
   telemetryPatch?: Partial<TelemetryData>;
+  countersPatch?: Partial<Counters>;
   newState?: TestState;
   failMessage?: string;
   countersReset?: boolean;
@@ -52,9 +53,17 @@ export function parseSerialLine(line: string): ParsedLineResult {
   const lcdMatch = trimmed.match(LCD_ROW_REGEX);
   if (lcdMatch) {
     const row = Number.parseInt(lcdMatch[1], 10) as 0 | 1 | 2 | 3;
+    const rawText = lcdMatch[2].trim();
     const text = lcdMatch[2].slice(0, 20).padEnd(20, " ");
+    const pfMatch = rawText.match(/\bP:(\d+)\s+F:(\d+)/i);
     return {
       lcdRowUpdate: { row, text },
+      countersPatch: pfMatch
+        ? {
+            passCount: Number.parseInt(pfMatch[1], 10),
+            failCount: Number.parseInt(pfMatch[2], 10),
+          }
+        : undefined,
     };
   }
 

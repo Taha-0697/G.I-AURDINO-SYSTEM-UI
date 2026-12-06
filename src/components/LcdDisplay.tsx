@@ -1,19 +1,30 @@
+import { Plug, PlugZap } from "lucide-react";
 import type { LcdTheme, TestState } from "../types/arduino";
 
 interface LcdDisplayProps {
+  title?: string;
   lines: [string, string, string, string];
   theme: LcdTheme;
-  onToggleTheme: () => void;
   state: TestState;
   isActive: boolean;
+  isConnected?: boolean;
+  isSupported?: boolean;
+  isMirroring?: boolean;
+  onConnect?: () => void;
+  onDisconnect?: () => void;
 }
 
 export function LcdDisplay({
+  title = "Live LCD Mirror",
   lines,
   theme,
-  onToggleTheme,
   state,
   isActive,
+  isConnected = false,
+  isSupported = false,
+  isMirroring = false,
+  onConnect,
+  onDisconnect,
 }: LcdDisplayProps) {
   const isGreen = theme === "green";
 
@@ -21,21 +32,41 @@ export function LcdDisplay({
     <section className="panel lcd-panel">
       <div className="panel-header">
         <div className="panel-title-group">
-          <span className="hardware-tag">I2C 20×4</span>
-          <h2>Live LCD Mirror</h2>
+          <span className="hardware-tag">20×4</span>
+          <h2>{title}</h2>
         </div>
         <div className="lcd-controls">
           <span className={`state-pill state-${state.toLowerCase()}`}>
             {state.replace(/_/g, " ")}
           </span>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={onToggleTheme}
-            title="Switch LCD Backlight Color"
-          >
-            {isGreen ? "Green Backlight" : "Blue Backlight"}
-          </button>
+          {!isMirroring &&
+            (onConnect || onDisconnect) &&
+            (!isConnected ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={onConnect}
+                disabled={!isSupported}
+                title={
+                  isSupported
+                    ? `Connect ${title} COM port`
+                    : "Web Serial requires Chrome or Edge"
+                }
+              >
+                <Plug size={13} />
+                COM
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={onDisconnect}
+                title={`Disconnect ${title}`}
+              >
+                <PlugZap size={13} />
+                Stop
+              </button>
+            ))}
         </div>
       </div>
 
@@ -51,7 +82,7 @@ export function LcdDisplay({
           <div
             className={`lcd-screen ${isActive ? "lcd-backlit" : "lcd-standby"}`}
             role="region"
-            aria-label="Arduino 20x4 LCD Display"
+            aria-label={`${title} 20x4 LCD Display`}
           >
             {lines.map((line, rowIdx) => (
               <div key={rowIdx} className="lcd-row">
@@ -66,7 +97,7 @@ export function LcdDisplay({
         </div>
 
         <div className="lcd-pcb-footer">
-          <span>HD44780 · 0x27 / 0x3F</span>
+          <span>HD44780 · I2C 20×4</span>
           <span>INA219 @ 13V DC</span>
         </div>
       </div>

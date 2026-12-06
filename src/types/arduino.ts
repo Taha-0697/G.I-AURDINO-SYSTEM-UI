@@ -43,3 +43,26 @@ export interface PowerSample {
 }
 
 export type LcdTheme = "green" | "blue";
+
+export type HostMode = "com" | "demo" | "offline";
+
+export type SyncStatus = "connecting" | "connected" | "error";
+
+export interface LcdSlotData {
+  id: number;
+  label: string;
+  isConnected: boolean;
+  isSimulating: boolean;
+  telemetry: TelemetryData;
+  counters: Counters;
+  failMessage: string | null;
+}
+
+export interface MirroredSnapshot {
+  hostId: string;
+  hostMode: HostMode;
+  baudRate: number;
+  lcdTheme: LcdTheme;
+  slots: LcdSlotData[];
+  updatedAt: number;
+}

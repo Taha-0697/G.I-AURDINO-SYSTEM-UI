@@ -443,6 +443,7 @@ export function App() {
                 isSimulating={slot.isSimulating}
                 isSupported={isSupported}
                 isMirroring={isAdmin || effectiveMirroring}
+                lastSerialLine={slot.lastSerialLine}
                 onConnect={isOperator ? () => connectSlot(idx) : undefined}
                 onDisconnect={
                   isOperator ? () => disconnectSlot(idx) : undefined

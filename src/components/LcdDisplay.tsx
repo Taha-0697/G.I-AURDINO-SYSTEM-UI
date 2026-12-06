@@ -11,6 +11,7 @@ interface LcdDisplayProps {
   isSimulating?: boolean;
   isSupported?: boolean;
   isMirroring?: boolean;
+  lastSerialLine?: string;
   onConnect?: () => void;
   onDisconnect?: () => void;
 }
@@ -25,6 +26,7 @@ export function LcdDisplay({
   isSimulating = false,
   isSupported = false,
   isMirroring = false,
+  lastSerialLine,
   onConnect,
   onDisconnect,
 }: LcdDisplayProps) {
@@ -109,6 +111,18 @@ export function LcdDisplay({
           <span>INA219 @ 13V DC</span>
         </div>
       </div>
+
+      {isConnected && !isMirroring && (
+        <div
+          className="lcd-rx-bar"
+          title={lastSerialLine || "Waiting for Arduino serial data..."}
+        >
+          <span>RX:</span>
+          <code>
+            {lastSerialLine || "Waiting for serial data (9600 baud)..."}
+          </code>
+        </div>
+      )}
     </section>
   );
 }

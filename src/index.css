@@ -564,6 +564,34 @@ body {
   color: rgba(255, 255, 255, 0.55);
 }
 
+.lcd-rx-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 6px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--muted);
+  overflow: hidden;
+}
+
+.lcd-rx-bar span {
+  color: #38bdf8;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.lcd-rx-bar code {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #cbd5e1;
+}
+
 /* Telemetry Metrics */
 .metrics-grid {
   display: grid;

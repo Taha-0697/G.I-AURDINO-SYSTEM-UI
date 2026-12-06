@@ -58,6 +58,7 @@ export interface LcdSlotData {
   telemetry: TelemetryData;
   counters: Counters;
   failMessage: string | null;
+  lastSerialLine?: string;
 }
 
 export interface MirroredSnapshot {

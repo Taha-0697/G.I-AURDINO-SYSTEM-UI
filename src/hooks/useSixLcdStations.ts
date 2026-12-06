@@ -75,7 +75,7 @@ export function useSixLcdStations(autoConnect = false) {
   const demoTickRef = useRef<number>(0);
 
   const processSlotLine = useCallback((slotIndex: number, line: string) => {
-    const trimmed = line.trim();
+    const trimmed = line.replace(/[^\x20-\x7E]/g, "").trim();
     if (!trimmed) return;
 
     const parsed = parseSerialLine(trimmed);
@@ -128,6 +128,7 @@ export function useSixLcdStations(autoConnect = false) {
           counters: nextCounters,
           failMessage: nextFailMsg,
           telemetry: nextTelemetry,
+          lastSerialLine: trimmed,
         };
       }),
     );
@@ -184,6 +185,14 @@ export function useSixLcdStations(autoConnect = false) {
       if (!port.readable) {
         await port.open({ baudRate });
       }
+      try {
+        await port.setSignals({
+          dataTerminalReady: true,
+          requestToSend: true,
+        });
+      } catch {
+        // Ignore if adapter does not support setSignals
+      }
 
       rt.port = port;
       rt.keepReading = true;
@@ -211,7 +220,7 @@ export function useSixLcdStations(autoConnect = false) {
               if (done) break;
               if (value) {
                 buffer += decoder.decode(value, { stream: true });
-                const lines = buffer.split(/\r?\n/);
+                const lines = buffer.split(/\r?\n|\r/);
                 buffer = lines.pop() ?? "";
                 for (const line of lines) {
                   processSlotLine(slotIndex, line);

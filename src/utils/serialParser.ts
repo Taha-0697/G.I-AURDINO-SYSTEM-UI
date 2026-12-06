@@ -6,7 +6,7 @@ import type {
 } from "../types/arduino";
 
 const STATE_REGEX =
-  /^\[STATE:\s*([A-Z0-9_]+)\]\s*Voltage:\s*([\d.-]+)V\s*\|\s*Current:\s*([\d.-]+)A\s*\|\s*Power:\s*([\d.-]+)W\s*\|\s*R1:\s*(ON|OFF)\s*\|\s*R2:\s*(ON|OFF)/i;
+  /\[STATE:\s*([A-Z0-9_]+)\]\s*Voltage:\s*([\d.-]+)V\s*\|\s*Current:\s*([\d.-]+)A\s*\|\s*Power:\s*([\d.-]+)W(?:\s*\|\s*R1:\s*(ON|OFF)\s*\|\s*R2:\s*(ON|OFF))?/i;
 
 const VALID_STATES = new Set<TestState>([
   "IDLE",
@@ -44,7 +44,7 @@ export interface ParsedLineResult {
 }
 
 export function parseSerialLine(line: string): ParsedLineResult {
-  const trimmed = line.trim();
+  const trimmed = line.replace(/[^\x20-\x7E]/g, "").trim();
   const match = trimmed.match(STATE_REGEX);
 
   if (match) {
@@ -53,8 +53,8 @@ export function parseSerialLine(line: string): ParsedLineResult {
     const voltage = Number.parseFloat(match[2]) || 0;
     const current = Number.parseFloat(match[3]) || 0;
     const watts = Number.parseFloat(match[4]) || 0;
-    const relay1 = match[5].toUpperCase() === "ON";
-    const relay2 = match[6].toUpperCase() === "ON";
+    const relay1 = (match[5] ?? "OFF").toUpperCase() === "ON";
+    const relay2 = (match[6] ?? "OFF").toUpperCase() === "ON";
 
     return {
       newState: state,

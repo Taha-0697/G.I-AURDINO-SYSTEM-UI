@@ -424,13 +424,15 @@ export function App() {
           }`}
         >
           {visibleSlots.map((slot, idx) => {
-            const lines = buildLcdLines(
-              slot.telemetry,
-              slot.counters,
-              slot.failMessage,
-              slot.isConnected,
-              slot.isSimulating,
-            );
+            const lines =
+              slot.rawLcdLines ??
+              buildLcdLines(
+                slot.telemetry,
+                slot.counters,
+                slot.failMessage,
+                slot.isConnected,
+                slot.isSimulating,
+              );
             return (
               <LcdDisplay
                 key={slot.id}

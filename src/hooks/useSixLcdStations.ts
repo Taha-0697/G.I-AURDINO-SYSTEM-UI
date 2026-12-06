@@ -123,12 +123,22 @@ export function useSixLcdStations(autoConnect = false) {
           ? { ...slot.telemetry, ...parsed.telemetryPatch }
           : slot.telemetry;
 
+        let nextRawLcdLines = slot.rawLcdLines;
+        if (parsed.lcdRowUpdate) {
+          const base: [string, string, string, string] = slot.rawLcdLines
+            ? [...slot.rawLcdLines]
+            : [" ".repeat(20), " ".repeat(20), " ".repeat(20), " ".repeat(20)];
+          base[parsed.lcdRowUpdate.row] = parsed.lcdRowUpdate.text;
+          nextRawLcdLines = base;
+        }
+
         return {
           ...slot,
           counters: nextCounters,
           failMessage: nextFailMsg,
           telemetry: nextTelemetry,
           lastSerialLine: trimmed,
+          rawLcdLines: nextRawLcdLines,
         };
       }),
     );
@@ -152,7 +162,14 @@ export function useSixLcdStations(autoConnect = false) {
     }
     setSlots((prev) =>
       prev.map((slot, idx) =>
-        idx === slotIndex ? { ...slot, isConnected: false } : slot,
+        idx === slotIndex
+          ? {
+              ...slot,
+              isConnected: false,
+              lastSerialLine: undefined,
+              rawLcdLines: undefined,
+            }
+          : slot,
       ),
     );
   }, []);

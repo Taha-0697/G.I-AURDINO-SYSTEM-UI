@@ -8,6 +8,8 @@ import type {
 const STATE_REGEX =
   /\[STATE:\s*([A-Z0-9_]+)\]\s*Voltage:\s*([\d.-]+)V\s*\|\s*Current:\s*([\d.-]+)A\s*\|\s*Power:\s*([\d.-]+)W(?:\s*\|\s*R1:\s*(ON|OFF)\s*\|\s*R2:\s*(ON|OFF))?/i;
 
+const LCD_ROW_REGEX = /LCD([0-3]):(.*)$/i;
+
 const VALID_STATES = new Set<TestState>([
   "IDLE",
   "TEST_18W_FLICKER",
@@ -41,10 +43,21 @@ export interface ParsedLineResult {
   failMessage?: string;
   countersReset?: boolean;
   alarmCleared?: boolean;
+  lcdRowUpdate?: { row: 0 | 1 | 2 | 3; text: string };
 }
 
 export function parseSerialLine(line: string): ParsedLineResult {
   const trimmed = line.replace(/[^\x20-\x7E]/g, "").trim();
+
+  const lcdMatch = trimmed.match(LCD_ROW_REGEX);
+  if (lcdMatch) {
+    const row = Number.parseInt(lcdMatch[1], 10) as 0 | 1 | 2 | 3;
+    const text = lcdMatch[2].slice(0, 20).padEnd(20, " ");
+    return {
+      lcdRowUpdate: { row, text },
+    };
+  }
+
   const match = trimmed.match(STATE_REGEX);
 
   if (match) {

@@ -8,11 +8,14 @@ import type {
   SyncStatus,
 } from "../types/arduino";
 
-const MQTT_BROKER_URL = "wss://broker.hivemq.com:8884/mqtt";
+const MQTT_BROKERS = [
+  "wss://broker.hivemq.com:8884/mqtt",
+  "wss://broker.emqx.io:8084/mqtt",
+];
 const DEFAULT_ROOM = "gi-enterprises-live";
 const PUBLISH_THROTTLE_MS = 200;
 const HEARTBEAT_INTERVAL_MS = 3000;
-const STALE_TIMEOUT_MS = 15000;
+const STALE_TIMEOUT_MS = 20000;
 
 interface UseLiveMirrorOptions {
   hostMode: HostMode;
@@ -35,6 +38,7 @@ export function useLiveMirror(options: UseLiveMirrorOptions) {
   const isLocalHostActive = hostMode !== "offline";
   const [room] = useState<string>(getRoomFromUrl);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("connecting");
+  const [brokerIndex, setBrokerIndex] = useState<number>(0);
   const [broadcastEnabled, setBroadcastEnabled] = useState<boolean>(true);
   const [remoteSnapshot, setRemoteSnapshot] = useState<MirroredSnapshot | null>(
     null,
@@ -45,6 +49,7 @@ export function useLiveMirror(options: UseLiveMirrorOptions) {
     () => `gi-${Math.random().toString(36).slice(2, 10)}`,
   );
   const lastPublishAtRef = useRef<number>(0);
+  const lastReceivedAtRef = useRef<number>(0);
   const trailingTimerRef = useRef<number | null>(null);
   const prevLocalActiveRef = useRef<boolean>(false);
 
@@ -73,15 +78,26 @@ export function useLiveMirror(options: UseLiveMirrorOptions) {
 
   // Connect to public WSS MQTT broker for cross-network live mirroring
   useEffect(() => {
-    const client = mqtt.connect(MQTT_BROKER_URL, {
+    const brokerUrl = MQTT_BROKERS[brokerIndex % MQTT_BROKERS.length];
+    const client = mqtt.connect(brokerUrl, {
       clientId: `${selfId}-${Date.now().toString(36)}`,
       clean: true,
+      keepalive: 30,
       reconnectPeriod: 3000,
-      connectTimeout: 8000,
+      connectTimeout: 7000,
     });
     clientRef.current = client;
 
+    let connectedOnce = false;
+    const fallbackTimer = window.setTimeout(() => {
+      if (!connectedOnce) {
+        setBrokerIndex((prev) => (prev + 1) % MQTT_BROKERS.length);
+      }
+    }, 8000);
+
     client.on("connect", () => {
+      connectedOnce = true;
+      window.clearTimeout(fallbackTimer);
       setSyncStatus("connected");
       client.subscribe(topic, { qos: 0 });
     });
@@ -105,15 +121,12 @@ export function useLiveMirror(options: UseLiveMirrorOptions) {
           rawPayload.toString(),
         ) as Partial<MirroredSnapshot>;
         if (!parsed || parsed.hostId === selfId) return;
-        if (
-          parsed.hostMode === "offline" ||
-          !parsed.updatedAt ||
-          !Array.isArray(parsed.slots) ||
-          Date.now() - parsed.updatedAt > STALE_TIMEOUT_MS
-        ) {
+        if (parsed.hostMode === "offline" || !Array.isArray(parsed.slots)) {
           setRemoteSnapshot(null);
           return;
         }
+        // Use local clock for staleness so PC clock differences never drop frames
+        lastReceivedAtRef.current = Date.now();
         setRemoteSnapshot(parsed as MirroredSnapshot);
       } catch {
         // Ignore malformed payloads
@@ -121,6 +134,7 @@ export function useLiveMirror(options: UseLiveMirrorOptions) {
     });
 
     return () => {
+      window.clearTimeout(fallbackTimer);
       if (trailingTimerRef.current !== null) {
         window.clearTimeout(trailingTimerRef.current);
         trailingTimerRef.current = null;
@@ -128,7 +142,7 @@ export function useLiveMirror(options: UseLiveMirrorOptions) {
       client.end(true);
       clientRef.current = null;
     };
-  }, [topic, selfId]);
+  }, [topic, selfId, brokerIndex]);
 
   // Publish updates when acting as local host
   useEffect(() => {
@@ -209,18 +223,14 @@ export function useLiveMirror(options: UseLiveMirrorOptions) {
     return () => window.clearInterval(timer);
   }, [isLocalHostActive, broadcastEnabled, syncStatus, topic]);
 
-  // Expire stale remote snapshot if host disappears without clean disconnect
+  // Expire stale remote snapshot using local receive timestamp
   useEffect(() => {
     if (isLocalHostActive || !remoteSnapshot) return;
 
     const timer = window.setInterval(() => {
-      setRemoteSnapshot((prev) => {
-        if (!prev) return null;
-        if (Date.now() - prev.updatedAt > STALE_TIMEOUT_MS) {
-          return null;
-        }
-        return prev;
-      });
+      if (Date.now() - lastReceivedAtRef.current > STALE_TIMEOUT_MS) {
+        setRemoteSnapshot(null);
+      }
     }, 3000);
 
     return () => window.clearInterval(timer);

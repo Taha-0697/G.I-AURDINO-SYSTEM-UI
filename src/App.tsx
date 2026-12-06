@@ -93,10 +93,15 @@ export function App() {
   // Admins always mirror the live host if available; Operators see local + mirror if idle
   const effectiveMirroring =
     (isAdmin && remoteSnapshot !== null) || isMirroring;
-  const viewSlots =
+  const rawSlots =
     effectiveMirroring && remoteSnapshot ? remoteSnapshot.slots : slots;
   const viewLcdTheme =
     effectiveMirroring && remoteSnapshot ? remoteSnapshot.lcdTheme : lcdTheme;
+
+  // For Admin, only show LCDs that are actively connected (COM or Demo)
+  const visibleSlots = isAdmin
+    ? rawSlots.filter((slot) => slot.isConnected || slot.isSimulating)
+    : rawSlots;
 
   const handleSelectRole = (nextRole: UserRole) => {
     setRole(nextRole);
@@ -232,6 +237,28 @@ export function App() {
                     : isAdmin
                       ? "Waiting for Operator"
                       : "Offline"}
+            </span>
+          </div>
+
+          <div
+            className="connection-badge-wrap"
+            title="Cross-network live mirror connection"
+          >
+            <span
+              className={`status-dot ${
+                syncStatus === "connected"
+                  ? "dot-mirror"
+                  : syncStatus === "connecting"
+                    ? "dot-demo"
+                    : "dot-offline"
+              }`}
+            />
+            <span className="status-text">
+              {syncStatus === "connected"
+                ? "Cloud Sync: Online"
+                : syncStatus === "connecting"
+                  ? "Cloud Sync: Connecting..."
+                  : "Cloud Sync: Reconnecting"}
             </span>
           </div>
 
@@ -374,32 +401,57 @@ export function App() {
         </div>
       )}
 
-      <main className="lcd-grid-6">
-        {viewSlots.map((slot, idx) => {
-          const lines = buildLcdLines(
-            slot.telemetry,
-            slot.counters,
-            slot.failMessage,
-            slot.isConnected,
-            slot.isSimulating,
-          );
-          return (
-            <LcdDisplay
-              key={slot.id}
-              title={slot.label}
-              lines={lines}
-              theme={viewLcdTheme}
-              state={slot.telemetry.state}
-              isActive={slot.isConnected || slot.isSimulating}
-              isConnected={slot.isConnected}
-              isSupported={isSupported}
-              isMirroring={isAdmin || effectiveMirroring}
-              onConnect={isOperator ? () => connectSlot(idx) : undefined}
-              onDisconnect={isOperator ? () => disconnectSlot(idx) : undefined}
-            />
-          );
-        })}
-      </main>
+      {isAdmin && visibleSlots.length === 0 ? (
+        <main className="admin-waiting-state">
+          <div className="admin-waiting-card">
+            <Radio size={28} />
+            <h2>Waiting for Operator</h2>
+            <p>
+              No LCDs are connected yet. Once the Operator connects a COM port
+              or starts Demo Mode, the active 20×4 LCD display(s) will appear
+              here automatically.
+            </p>
+          </div>
+        </main>
+      ) : (
+        <main
+          className={`lcd-grid-6 ${
+            visibleSlots.length === 1
+              ? "lcd-grid-single"
+              : visibleSlots.length === 2
+                ? "lcd-grid-two"
+                : ""
+          }`}
+        >
+          {visibleSlots.map((slot, idx) => {
+            const lines = buildLcdLines(
+              slot.telemetry,
+              slot.counters,
+              slot.failMessage,
+              slot.isConnected,
+              slot.isSimulating,
+            );
+            return (
+              <LcdDisplay
+                key={slot.id}
+                title={slot.label}
+                lines={lines}
+                theme={viewLcdTheme}
+                state={slot.telemetry.state}
+                isActive={slot.isConnected || slot.isSimulating}
+                isConnected={slot.isConnected}
+                isSimulating={slot.isSimulating}
+                isSupported={isSupported}
+                isMirroring={isAdmin || effectiveMirroring}
+                onConnect={isOperator ? () => connectSlot(idx) : undefined}
+                onDisconnect={
+                  isOperator ? () => disconnectSlot(idx) : undefined
+                }
+              />
+            );
+          })}
+        </main>
+      )}
 
       {isOperator && (
         <SketchModal isOpen={sketchOpen} onClose={() => setSketchOpen(false)} />

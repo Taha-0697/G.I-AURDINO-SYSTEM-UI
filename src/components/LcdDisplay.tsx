@@ -8,6 +8,7 @@ interface LcdDisplayProps {
   state: TestState;
   isActive: boolean;
   isConnected?: boolean;
+  isSimulating?: boolean;
   isSupported?: boolean;
   isMirroring?: boolean;
   onConnect?: () => void;
@@ -21,6 +22,7 @@ export function LcdDisplay({
   state,
   isActive,
   isConnected = false,
+  isSimulating = false,
   isSupported = false,
   isMirroring = false,
   onConnect,
@@ -97,7 +99,13 @@ export function LcdDisplay({
         </div>
 
         <div className="lcd-pcb-footer">
-          <span>HD44780 · I2C 20×4</span>
+          <span>
+            {isConnected
+              ? "USB COM CONNECTED"
+              : isSimulating
+                ? "DEMO ACTIVE"
+                : "STANDBY · 20×4"}
+          </span>
           <span>INA219 @ 13V DC</span>
         </div>
       </div>

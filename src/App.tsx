@@ -19,7 +19,7 @@ import { SketchModal } from "./components/SketchModal";
 import { useLiveMirror } from "./hooks/useLiveMirror";
 import { useSixLcdStations } from "./hooks/useSixLcdStations";
 import type { HostMode, LcdTheme, UserRole } from "./types/arduino";
-import { buildLcdLines } from "./utils/serialParser";
+import { buildLcdLines, parseSerialLine } from "./utils/serialParser";
 
 const BAUD_RATES = [9600, 19200, 38400, 57600, 115200];
 const ROLE_STORAGE_KEY = "gi_bulb_tester_role";
@@ -424,11 +424,33 @@ export function App() {
           }`}
         >
           {visibleSlots.map((slot, idx) => {
-            const lines =
-              slot.rawLcdLines ??
+            let lines = slot.rawLcdLines;
+            let effectiveCounters = slot.counters;
+            if (!lines && slot.lastSerialLine) {
+              const fallback = parseSerialLine(slot.lastSerialLine);
+              if (fallback.countersPatch) {
+                effectiveCounters = {
+                  ...effectiveCounters,
+                  ...fallback.countersPatch,
+                };
+              }
+              if (fallback.lcdRowUpdate) {
+                const base = buildLcdLines(
+                  slot.telemetry,
+                  effectiveCounters,
+                  slot.failMessage,
+                  slot.isConnected,
+                  slot.isSimulating,
+                );
+                base[fallback.lcdRowUpdate.row] = fallback.lcdRowUpdate.text;
+                lines = base;
+              }
+            }
+            const finalLines =
+              lines ??
               buildLcdLines(
                 slot.telemetry,
-                slot.counters,
+                effectiveCounters,
                 slot.failMessage,
                 slot.isConnected,
                 slot.isSimulating,
@@ -437,7 +459,7 @@ export function App() {
               <LcdDisplay
                 key={slot.id}
                 title={slot.label}
-                lines={lines}
+                lines={finalLines}
                 theme={viewLcdTheme}
                 state={slot.telemetry.state}
                 isActive={slot.isConnected || slot.isSimulating}

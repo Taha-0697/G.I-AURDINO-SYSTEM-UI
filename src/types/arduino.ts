@@ -59,6 +59,7 @@ export interface LcdSlotData {
   counters: Counters;
   failMessage: string | null;
   lastSerialLine?: string;
+  lastSerialLines?: string[];
   rawLcdLines?: [string, string, string, string];
 }
 

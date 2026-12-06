@@ -142,12 +142,18 @@ export function useSixLcdStations(autoConnect = false) {
           nextRawLcdLines = base;
         }
 
+        const nextLastSerialLines = [
+          ...(slot.lastSerialLines ?? []).slice(-3),
+          trimmed,
+        ];
+
         return {
           ...slot,
           counters: nextCounters,
           failMessage: nextFailMsg,
           telemetry: nextTelemetry,
           lastSerialLine: trimmed,
+          lastSerialLines: nextLastSerialLines,
           rawLcdLines: nextRawLcdLines,
         };
       }),
@@ -177,6 +183,7 @@ export function useSixLcdStations(autoConnect = false) {
               ...slot,
               isConnected: false,
               lastSerialLine: undefined,
+              lastSerialLines: undefined,
               rawLcdLines: undefined,
             }
           : slot,

@@ -112,7 +112,7 @@ export function LcdDisplay({
         </div>
       </div>
 
-      {isConnected && !isMirroring && (
+      {isConnected && (
         <div
           className="lcd-rx-bar"
           title={lastSerialLine || "Waiting for Arduino serial data..."}

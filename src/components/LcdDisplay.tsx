@@ -12,6 +12,7 @@ interface LcdDisplayProps {
   isSupported?: boolean;
   isMirroring?: boolean;
   lastSerialLine?: string;
+  lastSerialLines?: string[];
   onConnect?: () => void;
   onDisconnect?: () => void;
 }
@@ -27,6 +28,7 @@ export function LcdDisplay({
   isSupported = false,
   isMirroring = false,
   lastSerialLine,
+  lastSerialLines,
   onConnect,
   onDisconnect,
 }: LcdDisplayProps) {
@@ -115,12 +117,22 @@ export function LcdDisplay({
       {isConnected && (
         <div
           className="lcd-rx-bar"
-          title={lastSerialLine || "Waiting for Arduino serial data..."}
+          title={
+            (lastSerialLines && lastSerialLines.length > 0
+              ? lastSerialLines.join("\n")
+              : lastSerialLine) || "Waiting for Arduino serial data..."
+          }
         >
           <span>RX:</span>
-          <code>
-            {lastSerialLine || "Waiting for serial data (9600 baud)..."}
-          </code>
+          <div className="lcd-rx-lines">
+            {lastSerialLines && lastSerialLines.length > 0 ? (
+              lastSerialLines.map((rxLine, i) => <code key={i}>{rxLine}</code>)
+            ) : (
+              <code>
+                {lastSerialLine || "Waiting for serial data (9600 baud)..."}
+              </code>
+            )}
+          </div>
         </div>
       )}
     </section>

@@ -468,6 +468,7 @@ export function App() {
                 isSupported={isSupported}
                 isMirroring={isAdmin || effectiveMirroring}
                 lastSerialLine={slot.lastSerialLine}
+                lastSerialLines={slot.lastSerialLines}
                 onConnect={isOperator ? () => connectSlot(idx) : undefined}
                 onDisconnect={
                   isOperator ? () => disconnectSlot(idx) : undefined

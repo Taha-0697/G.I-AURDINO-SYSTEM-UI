@@ -53,7 +53,7 @@ interface PortRuntime {
   failMessage: string | null;
 }
 
-export function useSixLcdStations() {
+export function useSixLcdStations(autoConnect = false) {
   const [isSupported] = useState<boolean>(
     () => typeof navigator !== "undefined" && "serial" in navigator,
   );
@@ -176,41 +176,32 @@ export function useSixLcdStations() {
     );
   }, []);
 
-  const connectSlot = useCallback(
-    async (slotIndex: number) => {
-      setError(null);
-      if (!isSupported || !navigator.serial) {
-        setError(
-          "Web Serial API is not supported in this browser. Use Chrome or Edge on desktop.",
-        );
-        return;
+  const openAndReadPort = useCallback(
+    async (slotIndex: number, port: SerialPort) => {
+      const rt = runtimesRef.current[slotIndex];
+      if (rt.port === port && rt.keepReading) return;
+
+      if (!port.readable) {
+        await port.open({ baudRate });
       }
 
-      if (isDemoAll) {
-        stopDemoAll();
-      }
+      rt.port = port;
+      rt.keepReading = true;
+      rt.prevState = "IDLE";
+      rt.failMessage = null;
+
+      setSlots((prev) =>
+        prev.map((slot, idx) =>
+          idx === slotIndex
+            ? { ...slot, isConnected: true, isSimulating: false }
+            : slot,
+        ),
+      );
+
+      const decoder = new TextDecoder();
+      let buffer = "";
 
       try {
-        const port = await navigator.serial.requestPort();
-        await port.open({ baudRate });
-
-        const rt = runtimesRef.current[slotIndex];
-        rt.port = port;
-        rt.keepReading = true;
-        rt.prevState = "IDLE";
-        rt.failMessage = null;
-
-        setSlots((prev) =>
-          prev.map((slot, idx) =>
-            idx === slotIndex
-              ? { ...slot, isConnected: true, isSimulating: false }
-              : slot,
-          ),
-        );
-
-        const decoder = new TextDecoder();
-        let buffer = "";
-
         while (port.readable && rt.keepReading) {
           const reader = port.readable.getReader();
           rt.reader = reader;
@@ -234,6 +225,34 @@ export function useSixLcdStations() {
         }
       } catch (err) {
         const msg =
+          err instanceof Error ? err.message : "Serial connection lost.";
+        setError(msg);
+      } finally {
+        await disconnectSlot(slotIndex);
+      }
+    },
+    [baudRate, disconnectSlot, processSlotLine],
+  );
+
+  const connectSlot = useCallback(
+    async (slotIndex: number) => {
+      setError(null);
+      if (!isSupported || !navigator.serial) {
+        setError(
+          "Web Serial API is not supported in this browser. Use Chrome or Edge on desktop.",
+        );
+        return;
+      }
+
+      if (isDemoAll) {
+        stopDemoAll();
+      }
+
+      try {
+        const port = await navigator.serial.requestPort();
+        await openAndReadPort(slotIndex, port);
+      } catch (err) {
+        const msg =
           err instanceof Error ? err.message : "Failed to open serial port.";
         if (!msg.toLowerCase().includes("no port selected")) {
           setError(msg);
@@ -241,14 +260,7 @@ export function useSixLcdStations() {
         await disconnectSlot(slotIndex);
       }
     },
-    [
-      baudRate,
-      disconnectSlot,
-      isDemoAll,
-      isSupported,
-      processSlotLine,
-      stopDemoAll,
-    ],
+    [disconnectSlot, isDemoAll, isSupported, openAndReadPort, stopDemoAll],
   );
 
   const startDemoAll = useCallback(() => {
@@ -313,6 +325,39 @@ export function useSixLcdStations() {
     runStep();
     demoTimerRef.current = window.setInterval(runStep, 900);
   }, [processSlotLine]);
+
+  // Auto-connect to previously authorized COM ports when Operator is active
+  useEffect(() => {
+    if (!autoConnect || !isSupported || !navigator.serial) return;
+
+    const serial = navigator.serial;
+    let cancelled = false;
+
+    const tryAutoConnect = async () => {
+      try {
+        const ports = await serial.getPorts();
+        if (cancelled) return;
+        for (const port of ports) {
+          const alreadyOpen = runtimesRef.current.some(
+            (rt) => rt.port === port && rt.keepReading,
+          );
+          if (alreadyOpen) continue;
+          const freeIdx = runtimesRef.current.findIndex((rt) => !rt.port);
+          if (freeIdx === -1) break;
+          void openAndReadPort(freeIdx, port);
+        }
+      } catch {
+        // Ignore auto-connect errors
+      }
+    };
+
+    void tryAutoConnect();
+    serial.addEventListener("connect", tryAutoConnect);
+    return () => {
+      cancelled = true;
+      serial.removeEventListener("connect", tryAutoConnect);
+    };
+  }, [autoConnect, isSupported, openAndReadPort]);
 
   useEffect(() => {
     const currentRuntimes = runtimesRef.current;

@@ -162,10 +162,10 @@ export function buildLcdLines(
 ): [string, string, string, string] {
   if (!isConnected && !isSimulating) {
     return [
-      pad20("GI ENTERPRISES"),
-      pad20("ARDUINO BULB TESTER"),
-      pad20("CONNECT COM PORT OR"),
-      pad20("START DEMO MODE"),
+      pad20("BULB TESTER READY"),
+      pad20("13V DC INPUT"),
+      pad20(""),
+      pad20(""),
     ];
   }
 
@@ -173,67 +173,28 @@ export function buildLcdLines(
   const iStr = telemetry.current.toFixed(2);
   const wStr = telemetry.watts.toFixed(2);
 
+  const row0 = `V:${vStr}V I:${iStr}A`;
+  const row1 = `POWER:${wStr}W`;
   const row2 = `18:P${counters.pass18W}/F${counters.fail18W} 5:P${counters.pass5W}/F${counters.fail5W}`;
   const row3 = `P:${counters.passCount} F:${counters.failCount} V:${vStr}V`;
 
   if (telemetry.state === "TEST_18W_FLICKER") {
-    return [
-      pad20("TEST 18W START..."),
-      pad20(`POWER:${wStr}W`),
-      pad20(row2),
-      pad20(row3),
-    ];
-  }
-
-  if (telemetry.state === "TEST_18W_STEADY") {
-    return [
-      pad20("18W STEADY TEST"),
-      pad20(`POWER:${wStr}W`),
-      pad20(row2),
-      pad20(row3),
-    ];
-  }
-
-  if (telemetry.state === "TEST_5W_STEADY") {
-    return [
-      pad20("5W STEADY TEST"),
-      pad20(`POWER:${wStr}W`),
-      pad20(row2),
-      pad20(row3),
-    ];
+    return [pad20("TEST 18W START..."), pad20(""), pad20(""), pad20("")];
   }
 
   if (telemetry.state === "TEST_COMBINED") {
-    return [
-      pad20("BOTH CUMULATIVE"),
-      pad20(`W:${wStr}`),
-      pad20(row2),
-      pad20(row3),
-    ];
-  }
-
-  if (telemetry.state === "PASS") {
-    return [
-      pad20("ALL TESTS COMPLETED"),
-      pad20(`TOTAL W: ${wStr}`),
-      pad20(row2),
-      pad20(row3),
-    ];
+    return [pad20("BOTH CUMULATIVE"), pad20(`W:${wStr}`), pad20(""), pad20("")];
   }
 
   if (telemetry.state === "FAIL") {
     return [
       pad20(failMessage || "FAULT DETECTED!"),
-      pad20(`P:${wStr}W I:${iStr}A`),
+      pad20(`P:${wStr}W`),
       pad20(row2),
       pad20(row3),
     ];
   }
 
-  return [
-    pad20(`V:${vStr}V I:${iStr}A`),
-    pad20(`POWER:${wStr}W`),
-    pad20(row2),
-    pad20(row3),
-  ];
+  // IDLE, TEST_18W_STEADY, TEST_5W_STEADY, PASS -> showValues()
+  return [pad20(row0), pad20(row1), pad20(row2), pad20(row3)];
 }

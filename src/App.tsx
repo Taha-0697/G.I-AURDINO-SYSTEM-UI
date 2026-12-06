@@ -44,6 +44,13 @@ function getInitialRole(): { role: UserRole | null; lockedByUrl: boolean } {
 }
 
 export function App() {
+  const [initialRoleState] = useState(getInitialRole);
+  const [role, setRole] = useState<UserRole | null>(initialRoleState.role);
+  const lockedByUrl = initialRoleState.lockedByUrl;
+
+  const isOperator = role === "operator";
+  const isAdmin = role === "admin";
+
   const {
     isSupported,
     baudRate,
@@ -56,18 +63,11 @@ export function App() {
     disconnectSlot,
     startDemoAll,
     stopDemoAll,
-  } = useSixLcdStations();
-
-  const [initialRoleState] = useState(getInitialRole);
-  const [role, setRole] = useState<UserRole | null>(initialRoleState.role);
-  const lockedByUrl = initialRoleState.lockedByUrl;
+  } = useSixLcdStations(isOperator);
 
   const [lcdTheme, setLcdTheme] = useState<LcdTheme>("green");
   const [sketchOpen, setSketchOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-
-  const isOperator = role === "operator";
-  const isAdmin = role === "admin";
 
   const localHostMode: HostMode =
     isOperator && anyConnected

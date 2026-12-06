@@ -4,9 +4,13 @@ import {
   Check,
   Code2,
   Cpu,
+  Eye,
+  LogOut,
   Play,
+  Plug,
   Radio,
   Share2,
+  ShieldCheck,
   Square,
   Sun,
 } from "lucide-react";
@@ -14,10 +18,30 @@ import { LcdDisplay } from "./components/LcdDisplay";
 import { SketchModal } from "./components/SketchModal";
 import { useLiveMirror } from "./hooks/useLiveMirror";
 import { useSixLcdStations } from "./hooks/useSixLcdStations";
-import type { HostMode, LcdTheme } from "./types/arduino";
+import type { HostMode, LcdTheme, UserRole } from "./types/arduino";
 import { buildLcdLines } from "./utils/serialParser";
 
 const BAUD_RATES = [9600, 19200, 38400, 57600, 115200];
+const ROLE_STORAGE_KEY = "gi_bulb_tester_role";
+
+function getInitialRole(): { role: UserRole | null; lockedByUrl: boolean } {
+  if (typeof window === "undefined") {
+    return { role: null, lockedByUrl: false };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const urlRole = params.get("role")?.toLowerCase();
+  if (urlRole === "admin") {
+    return { role: "admin", lockedByUrl: true };
+  }
+  if (urlRole === "operator") {
+    return { role: "operator", lockedByUrl: false };
+  }
+  const saved = window.localStorage.getItem(ROLE_STORAGE_KEY);
+  if (saved === "operator" || saved === "admin") {
+    return { role: saved, lockedByUrl: false };
+  }
+  return { role: null, lockedByUrl: false };
+}
 
 export function App() {
   const {
@@ -34,15 +58,23 @@ export function App() {
     stopDemoAll,
   } = useSixLcdStations();
 
+  const [initialRoleState] = useState(getInitialRole);
+  const [role, setRole] = useState<UserRole | null>(initialRoleState.role);
+  const lockedByUrl = initialRoleState.lockedByUrl;
+
   const [lcdTheme, setLcdTheme] = useState<LcdTheme>("green");
   const [sketchOpen, setSketchOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const localHostMode: HostMode = anyConnected
-    ? "com"
-    : isDemoAll
-      ? "demo"
-      : "offline";
+  const isOperator = role === "operator";
+  const isAdmin = role === "admin";
+
+  const localHostMode: HostMode =
+    isOperator && anyConnected
+      ? "com"
+      : isOperator && isDemoAll
+        ? "demo"
+        : "offline";
 
   const {
     syncStatus,
@@ -51,7 +83,6 @@ export function App() {
     isBroadcasting,
     isMirroring,
     remoteSnapshot,
-    shareUrl,
   } = useLiveMirror({
     hostMode: localHostMode,
     baudRate,
@@ -59,20 +90,101 @@ export function App() {
     slots,
   });
 
+  // Admins always mirror the live host if available; Operators see local + mirror if idle
+  const effectiveMirroring =
+    (isAdmin && remoteSnapshot !== null) || isMirroring;
   const viewSlots =
-    isMirroring && remoteSnapshot ? remoteSnapshot.slots : slots;
+    effectiveMirroring && remoteSnapshot ? remoteSnapshot.slots : slots;
   const viewLcdTheme =
-    isMirroring && remoteSnapshot ? remoteSnapshot.lcdTheme : lcdTheme;
+    effectiveMirroring && remoteSnapshot ? remoteSnapshot.lcdTheme : lcdTheme;
 
-  const handleCopyShareLink = async () => {
+  const handleSelectRole = (nextRole: UserRole) => {
+    setRole(nextRole);
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      window.localStorage.setItem(ROLE_STORAGE_KEY, nextRole);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleSwitchRole = () => {
+    if (lockedByUrl) return;
+    if (isDemoAll) stopDemoAll();
+    setRole(null);
+    try {
+      window.localStorage.removeItem(ROLE_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleCopyAdminLink = async () => {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("role", "admin");
+      await navigator.clipboard.writeText(url.toString());
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 2000);
     } catch {
       // Clipboard fallback ignored
     }
   };
+
+  if (!role) {
+    return (
+      <div className="app-shell role-gate-shell">
+        <div className="role-gate-card">
+          <div className="role-gate-header">
+            <div className="brand-icon">
+              <Cpu size={24} />
+            </div>
+            <div>
+              <h1>GI Enterprises — Arduino Bulb Tester</h1>
+              <p className="brand-sub">
+                Select your role to continue to the 6× 20×4 LCD Monitor
+              </p>
+            </div>
+          </div>
+
+          <div className="role-options">
+            <button
+              type="button"
+              className="role-option-btn"
+              onClick={() => handleSelectRole("operator")}
+            >
+              <div className="role-option-icon role-icon-operator">
+                <Plug size={22} />
+              </div>
+              <div className="role-option-body">
+                <strong>Operator</strong>
+                <span>
+                  View all 6 LCDs, connect Arduino COM ports, run Demo, and
+                  broadcast live to Admins.
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="role-option-btn"
+              onClick={() => handleSelectRole("admin")}
+            >
+              <div className="role-option-icon role-icon-admin">
+                <Eye size={22} />
+              </div>
+              <div className="role-option-body">
+                <strong>Admin (View Only)</strong>
+                <span>
+                  Watch the live mirrored 6× 20×4 LCD screens in real time.
+                  Cannot connect or stop COM ports.
+                </span>
+              </div>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="app-shell">
@@ -82,38 +194,48 @@ export function App() {
             <Cpu size={22} />
           </div>
           <div>
-            <h1>GI Enterprises — 6× LCD Monitor</h1>
+            <h1>GI Enterprises — Arduino Program</h1>
             <p className="brand-sub">
-              6× 20×4 I2C LCD Views · Dual-Stage Bulb Tester (18W + 5W · INA219)
+              6× 20×4 I2C LCD Mirror &amp; Dual-Stage Bulb Tester (18W + 5W ·
+              INA219)
             </p>
           </div>
         </div>
 
         <div className="toolbar">
+          <div
+            className={`role-badge ${isOperator ? "role-badge-operator" : "role-badge-admin"}`}
+          >
+            {isOperator ? <Plug size={13} /> : <ShieldCheck size={13} />}
+            <span>{isOperator ? "Operator" : "Admin · View Only"}</span>
+          </div>
+
           <div className="connection-badge-wrap">
             <span
               className={`status-dot ${
-                anyConnected
+                isOperator && anyConnected
                   ? "dot-online"
-                  : isDemoAll
+                  : isOperator && isDemoAll
                     ? "dot-demo"
-                    : isMirroring
+                    : effectiveMirroring
                       ? "dot-mirror"
                       : "dot-offline"
               }`}
             />
             <span className="status-text">
-              {anyConnected
+              {isOperator && anyConnected
                 ? `COM Active (${baudRate})`
-                : isDemoAll
+                : isOperator && isDemoAll
                   ? "Demo Mode (6×)"
-                  : isMirroring && remoteSnapshot
+                  : effectiveMirroring && remoteSnapshot
                     ? `Mirroring Live (${remoteSnapshot.hostMode === "com" ? "COM" : "Demo"})`
-                    : "Offline"}
+                    : isAdmin
+                      ? "Waiting for Operator"
+                      : "Offline"}
             </span>
           </div>
 
-          {!isMirroring && (
+          {isOperator && !effectiveMirroring && (
             <>
               <label className="baud-select-wrap">
                 <span className="sr-only">Baud Rate</span>
@@ -167,12 +289,12 @@ export function App() {
             </>
           )}
 
-          {(anyConnected || isDemoAll) && (
+          {isOperator && (anyConnected || isDemoAll) && (
             <button
               type="button"
               className={`btn ${isBroadcasting ? "btn-live" : "btn-ghost"}`}
               onClick={() => setBroadcastEnabled(!broadcastEnabled)}
-              title="Broadcast your 6 LCD views to anyone opening this URL"
+              title="Broadcast your 6 LCD views to Admins"
             >
               <Radio size={15} />
               {broadcastEnabled
@@ -183,44 +305,58 @@ export function App() {
             </button>
           )}
 
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={handleCopyShareLink}
-            title="Copy URL to share live 6-LCD view"
-          >
-            {copiedLink ? <Check size={15} /> : <Share2 size={15} />}
-            {copiedLink ? "Copied!" : "Share URL"}
-          </button>
+          {isOperator && (
+            <>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={handleCopyAdminLink}
+                title="Copy View-Only Admin URL"
+              >
+                {copiedLink ? <Check size={15} /> : <Share2 size={15} />}
+                {copiedLink ? "Copied!" : "Share Admin URL"}
+              </button>
 
-          {!isMirroring && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setSketchOpen(true)}
+              >
+                <Code2 size={16} />
+                Sketch
+              </button>
+            </>
+          )}
+
+          {!lockedByUrl && (
             <button
               type="button"
               className="btn btn-ghost"
-              onClick={() => setSketchOpen(true)}
+              onClick={handleSwitchRole}
+              title="Switch between Operator and Admin"
             >
-              <Code2 size={16} />
-              Sketch
+              <LogOut size={15} />
+              Switch Role
             </button>
           )}
         </div>
       </header>
 
-      {isMirroring && remoteSnapshot && (
+      {effectiveMirroring && remoteSnapshot && (
         <div className="notice-banner notice-live">
           <Radio size={16} />
           <span>
             <strong>Live View-Only Mirror:</strong> Watching real-time 6× LCD
-            screen from Host PC (
+            screen from Operator PC (
             {remoteSnapshot.hostMode === "com"
               ? `COM ${remoteSnapshot.baudRate} baud`
               : "Demo Mode"}
-            ). Controls are locked to the host.
+            ). Controls are locked.
           </span>
         </div>
       )}
 
-      {!isSupported && !isMirroring && (
+      {isOperator && !isSupported && !effectiveMirroring && (
         <div className="notice-banner notice-warn">
           <AlertCircle size={16} />
           <span>
@@ -231,7 +367,7 @@ export function App() {
         </div>
       )}
 
-      {error && (
+      {error && isOperator && (
         <div className="notice-banner notice-error">
           <AlertCircle size={16} />
           <span>{error}</span>
@@ -257,15 +393,17 @@ export function App() {
               isActive={slot.isConnected || slot.isSimulating}
               isConnected={slot.isConnected}
               isSupported={isSupported}
-              isMirroring={isMirroring}
-              onConnect={() => connectSlot(idx)}
-              onDisconnect={() => disconnectSlot(idx)}
+              isMirroring={isAdmin || effectiveMirroring}
+              onConnect={isOperator ? () => connectSlot(idx) : undefined}
+              onDisconnect={isOperator ? () => disconnectSlot(idx) : undefined}
             />
           );
         })}
       </main>
 
-      <SketchModal isOpen={sketchOpen} onClose={() => setSketchOpen(false)} />
+      {isOperator && (
+        <SketchModal isOpen={sketchOpen} onClose={() => setSketchOpen(false)} />
+      )}
     </div>
   );
 }

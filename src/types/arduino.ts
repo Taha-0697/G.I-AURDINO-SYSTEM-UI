@@ -44,6 +44,8 @@ export interface PowerSample {
 
 export type LcdTheme = "green" | "blue";
 
+export type UserRole = "operator" | "admin";
+
 export type HostMode = "com" | "demo" | "offline";
 
 export type SyncStatus = "connecting" | "connected" | "error";

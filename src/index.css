@@ -924,3 +924,126 @@ body {
   line-height: 1.5;
   color: #e2e8f0;
 }
+
+/* Role Gate & Role Badges */
+.role-gate-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.role-gate-card {
+  width: 100%;
+  max-width: 640px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 26px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+.role-gate-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.role-gate-header h1 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.role-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+@media (max-width: 640px) {
+  .role-options {
+    grid-template-columns: 1fr;
+  }
+}
+
+.role-option-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  text-align: left;
+  padding: 18px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    transform 0.12s ease,
+    background 0.15s ease;
+}
+
+.role-option-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.08);
+  transform: translateY(-2px);
+}
+
+.role-option-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+}
+
+.role-icon-operator {
+  background: rgba(2, 132, 199, 0.2);
+  color: #38bdf8;
+}
+
+.role-icon-admin {
+  background: rgba(34, 211, 238, 0.16);
+  color: #67e8f9;
+}
+
+.role-option-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.role-option-body strong {
+  font-size: 1rem;
+}
+
+.role-option-body span {
+  font-size: 0.8rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+}
+
+.role-badge-operator {
+  background: rgba(2, 132, 199, 0.16);
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.role-badge-admin {
+  background: rgba(34, 211, 238, 0.14);
+  color: #a5f3fc;
+  border-color: rgba(34, 211, 238, 0.35);
+}

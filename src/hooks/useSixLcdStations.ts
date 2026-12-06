@@ -6,6 +6,7 @@ import type {
   TestState,
 } from "../types/arduino";
 import {
+  buildLcdLines,
   parseSerialLine,
   updateCountersFromTransition,
 } from "../utils/serialParser";
@@ -127,7 +128,13 @@ export function useSixLcdStations(autoConnect = false) {
         if (parsed.lcdRowUpdate) {
           const base: [string, string, string, string] = slot.rawLcdLines
             ? [...slot.rawLcdLines]
-            : [" ".repeat(20), " ".repeat(20), " ".repeat(20), " ".repeat(20)];
+            : buildLcdLines(
+                nextTelemetry,
+                nextCounters,
+                nextFailMsg,
+                slot.isConnected,
+                slot.isSimulating,
+              );
           base[parsed.lcdRowUpdate.row] = parsed.lcdRowUpdate.text;
           nextRawLcdLines = base;
         }

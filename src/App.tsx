@@ -2,23 +2,26 @@ import { useState } from "react";
 import {
   AlertCircle,
   Check,
-  Code2,
+  CheckCircle2,
   Cpu,
   Eye,
   LogOut,
-  Play,
   Plug,
   Radio,
   Share2,
   ShieldCheck,
-  Square,
   Sun,
+  XCircle,
 } from "lucide-react";
 import { LcdDisplay } from "./components/LcdDisplay";
-import { SketchModal } from "./components/SketchModal";
 import { useLiveMirror } from "./hooks/useLiveMirror";
 import { useSixLcdStations } from "./hooks/useSixLcdStations";
-import type { HostMode, LcdTheme, UserRole } from "./types/arduino";
+import type {
+  HostMode,
+  LcdSlotData,
+  LcdTheme,
+  UserRole,
+} from "./types/arduino";
 import { buildLcdLines, parseSerialLine } from "./utils/serialParser";
 
 const BAUD_RATES = [9600, 19200, 38400, 57600, 115200];
@@ -43,6 +46,36 @@ function getInitialRole(): { role: UserRole | null; lockedByUrl: boolean } {
   return { role: null, lockedByUrl: false };
 }
 
+function getSlotPassFail(slot: LcdSlotData): { pass: number; fail: number } {
+  let pass = slot.counters.passCount;
+  let fail = slot.counters.failCount;
+
+  if (slot.lastSerialLine) {
+    const parsed = parseSerialLine(slot.lastSerialLine);
+    if (parsed.countersPatch) {
+      if (parsed.countersPatch.passCount !== undefined) {
+        pass = parsed.countersPatch.passCount;
+      }
+      if (parsed.countersPatch.failCount !== undefined) {
+        fail = parsed.countersPatch.failCount;
+      }
+    }
+  }
+
+  if (slot.rawLcdLines) {
+    for (const row of slot.rawLcdLines) {
+      const m = row.match(/\bP:(\d+)\s+F:(\d+)/i);
+      if (m) {
+        pass = Number.parseInt(m[1], 10);
+        fail = Number.parseInt(m[2], 10);
+        break;
+      }
+    }
+  }
+
+  return { pass, fail };
+}
+
 export function App() {
   const [initialRoleState] = useState(getInitialRole);
   const [role, setRole] = useState<UserRole | null>(initialRoleState.role);
@@ -56,25 +89,18 @@ export function App() {
     baudRate,
     setBaudRate,
     slots,
-    isDemoAll,
     anyConnected,
     error,
     connectSlot,
     disconnectSlot,
-    startDemoAll,
-    stopDemoAll,
   } = useSixLcdStations(isOperator);
 
   const [lcdTheme, setLcdTheme] = useState<LcdTheme>("green");
-  const [sketchOpen, setSketchOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [pfFilter, setPfFilter] = useState<"all" | "pass" | "fail">("all");
 
   const localHostMode: HostMode =
-    isOperator && anyConnected
-      ? "com"
-      : isOperator && isDemoAll
-        ? "demo"
-        : "offline";
+    isOperator && anyConnected ? "com" : "offline";
 
   const {
     syncStatus,
@@ -90,7 +116,6 @@ export function App() {
     slots,
   });
 
-  // Admins always mirror the live host if available; Operators see local + mirror if idle
   const effectiveMirroring =
     (isAdmin && remoteSnapshot !== null) || isMirroring;
   const rawSlots =
@@ -98,10 +123,37 @@ export function App() {
   const viewLcdTheme =
     effectiveMirroring && remoteSnapshot ? remoteSnapshot.lcdTheme : lcdTheme;
 
-  // For Admin, only show LCDs that are actively connected (COM or Demo)
-  const visibleSlots = isAdmin
+  const baseSlots = isAdmin
     ? rawSlots.filter((slot) => slot.isConnected || slot.isSimulating)
     : rawSlots;
+
+  const visibleSlots =
+    pfFilter === "all"
+      ? baseSlots
+      : baseSlots.filter((slot) => {
+          const { pass, fail } = getSlotPassFail(slot);
+          return pfFilter === "pass" ? pass > 0 : fail > 0;
+        });
+
+  const connectedCount = rawSlots.filter(
+    (s) => s.isConnected || s.isSimulating,
+  ).length;
+
+  const cumulativeTotals = rawSlots.reduce(
+    (acc, slot) => {
+      const { pass, fail } = getSlotPassFail(slot);
+      return {
+        pass: acc.pass + pass,
+        fail: acc.fail + fail,
+      };
+    },
+    { pass: 0, fail: 0 },
+  );
+  const totalTested = cumulativeTotals.pass + cumulativeTotals.fail;
+  const passRate =
+    totalTested > 0
+      ? ((cumulativeTotals.pass / totalTested) * 100).toFixed(1)
+      : "0.0";
 
   const handleSelectRole = (nextRole: UserRole) => {
     setRole(nextRole);
@@ -114,7 +166,6 @@ export function App() {
 
   const handleSwitchRole = () => {
     if (lockedByUrl) return;
-    if (isDemoAll) stopDemoAll();
     setRole(null);
     try {
       window.localStorage.removeItem(ROLE_STORAGE_KEY);
@@ -163,8 +214,8 @@ export function App() {
               <div className="role-option-body">
                 <strong>Operator</strong>
                 <span>
-                  View all 6 LCDs, connect Arduino COM ports, run Demo, and
-                  broadcast live to Admins.
+                  View all 6 LCDs, connect Arduino COM ports, and broadcast live
+                  to Admins.
                 </span>
               </div>
             </button>
@@ -180,8 +231,8 @@ export function App() {
               <div className="role-option-body">
                 <strong>Admin (View Only)</strong>
                 <span>
-                  Watch the live mirrored 6× 20×4 LCD screens in real time.
-                  Cannot connect or stop COM ports.
+                  Watch the live mirrored 20×4 LCD screens and cumulative totals
+                  in real time.
                 </span>
               </div>
             </button>
@@ -220,23 +271,19 @@ export function App() {
               className={`status-dot ${
                 isOperator && anyConnected
                   ? "dot-online"
-                  : isOperator && isDemoAll
-                    ? "dot-demo"
-                    : effectiveMirroring
-                      ? "dot-mirror"
-                      : "dot-offline"
+                  : effectiveMirroring
+                    ? "dot-mirror"
+                    : "dot-offline"
               }`}
             />
             <span className="status-text">
               {isOperator && anyConnected
                 ? `COM Active (${baudRate})`
-                : isOperator && isDemoAll
-                  ? "Demo Mode (6×)"
-                  : effectiveMirroring && remoteSnapshot
-                    ? `Mirroring Live (${remoteSnapshot.hostMode === "com" ? "COM" : "Demo"})`
-                    : isAdmin
-                      ? "Waiting for Operator"
-                      : "Offline"}
+                : effectiveMirroring && remoteSnapshot
+                  ? "Mirroring Live (COM)"
+                  : isAdmin
+                    ? "Waiting for Operator"
+                    : "Offline"}
             </span>
           </div>
 
@@ -281,27 +328,6 @@ export function App() {
                 </select>
               </label>
 
-              {!isDemoAll ? (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={startDemoAll}
-                  disabled={anyConnected}
-                >
-                  <Play size={15} />
-                  Run Demo (All 6)
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={stopDemoAll}
-                >
-                  <Square size={14} />
-                  Stop Demo
-                </button>
-              )}
-
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -316,7 +342,7 @@ export function App() {
             </>
           )}
 
-          {isOperator && (anyConnected || isDemoAll) && (
+          {isOperator && anyConnected && (
             <button
               type="button"
               className={`btn ${isBroadcasting ? "btn-live" : "btn-ghost"}`}
@@ -333,26 +359,15 @@ export function App() {
           )}
 
           {isOperator && (
-            <>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={handleCopyAdminLink}
-                title="Copy View-Only Admin URL"
-              >
-                {copiedLink ? <Check size={15} /> : <Share2 size={15} />}
-                {copiedLink ? "Copied!" : "Share Admin URL"}
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setSketchOpen(true)}
-              >
-                <Code2 size={16} />
-                Sketch
-              </button>
-            </>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={handleCopyAdminLink}
+              title="Copy View-Only Admin URL"
+            >
+              {copiedLink ? <Check size={15} /> : <Share2 size={15} />}
+              {copiedLink ? "Copied!" : "Share Admin URL"}
+            </button>
           )}
 
           {!lockedByUrl && (
@@ -373,12 +388,9 @@ export function App() {
         <div className="notice-banner notice-live">
           <Radio size={16} />
           <span>
-            <strong>Live View-Only Mirror:</strong> Watching real-time 6× LCD
-            screen from Operator PC (
-            {remoteSnapshot.hostMode === "com"
-              ? `COM ${remoteSnapshot.baudRate} baud`
-              : "Demo Mode"}
-            ). Controls are locked.
+            <strong>Live View-Only Mirror:</strong> Watching real-time LCD
+            screen from Operator PC (COM {remoteSnapshot.baudRate} baud).
+            Controls are locked.
           </span>
         </div>
       )}
@@ -389,7 +401,7 @@ export function App() {
           <span>
             Web Serial API is not available in this browser. Open this page in{" "}
             <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong> to
-            connect COM ports, or use <strong>Run Demo (All 6)</strong>.
+            connect COM ports.
           </span>
         </div>
       )}
@@ -401,15 +413,107 @@ export function App() {
         </div>
       )}
 
+      <section
+        className="cumulative-section"
+        aria-label="Cumulative Totals Across All LCDs"
+      >
+        <div className="cumulative-bar">
+          <button
+            type="button"
+            className={`cumulative-card cumulative-interactive ${
+              pfFilter === "all" ? "cumulative-active" : ""
+            }`}
+            onClick={() => setPfFilter("all")}
+            title="Show all LCDs"
+          >
+            <span className="cumulative-label">Connected LCDs</span>
+            <strong className="cumulative-value">
+              {connectedCount}
+              <span className="cumulative-unit"> / 6</span>
+            </strong>
+          </button>
+
+          <button
+            type="button"
+            className={`cumulative-card cumulative-pass cumulative-interactive ${
+              pfFilter === "pass" ? "cumulative-active-pass" : ""
+            }`}
+            onClick={() =>
+              setPfFilter((prev) => (prev === "pass" ? "all" : "pass"))
+            }
+            title="Filter LCDs with Pass counts"
+          >
+            <span className="cumulative-label">
+              <CheckCircle2 size={14} /> Total Pass (All LCDs)
+            </span>
+            <strong className="cumulative-value">{cumulativeTotals.pass}</strong>
+          </button>
+
+          <button
+            type="button"
+            className={`cumulative-card cumulative-fail cumulative-interactive ${
+              pfFilter === "fail" ? "cumulative-active-fail" : ""
+            }`}
+            onClick={() =>
+              setPfFilter((prev) => (prev === "fail" ? "all" : "fail"))
+            }
+            title="Filter LCDs with Fail counts"
+          >
+            <span className="cumulative-label">
+              <XCircle size={14} /> Total Fail (All LCDs)
+            </span>
+            <strong className="cumulative-value">{cumulativeTotals.fail}</strong>
+          </button>
+
+          <button
+            type="button"
+            className="cumulative-card cumulative-interactive"
+            onClick={() => setPfFilter("all")}
+            title="Reset filter to show all LCDs"
+          >
+            <span className="cumulative-label">Total Tested &amp; Yield</span>
+            <strong className="cumulative-value">
+              {totalTested}
+              <span className="cumulative-unit"> ({passRate}%)</span>
+            </strong>
+          </button>
+        </div>
+
+        <div className="yield-progress-wrap" title={`Pass Rate: ${passRate}%`}>
+          <div className="yield-progress-track">
+            <div
+              className="yield-progress-pass"
+              style={{
+                width: `${totalTested > 0 ? (cumulativeTotals.pass / totalTested) * 100 : 0}%`,
+              }}
+            />
+            <div
+              className="yield-progress-fail"
+              style={{
+                width: `${totalTested > 0 ? (cumulativeTotals.fail / totalTested) * 100 : 0}%`,
+              }}
+            />
+          </div>
+          {pfFilter !== "all" && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setPfFilter("all")}
+            >
+              Filter: {pfFilter.toUpperCase()} (Clear)
+            </button>
+          )}
+        </div>
+      </section>
+
       {isAdmin && visibleSlots.length === 0 ? (
         <main className="admin-waiting-state">
           <div className="admin-waiting-card">
             <Radio size={28} />
             <h2>Waiting for Operator</h2>
             <p>
-              No LCDs are connected yet. Once the Operator connects a COM port
-              or starts Demo Mode, the active 20×4 LCD display(s) will appear
-              here automatically.
+              No LCDs are connected yet. Once the Operator connects a COM port,
+              the active 20×4 LCD display(s) will appear here automatically.
             </p>
           </div>
         </main>
@@ -455,6 +559,7 @@ export function App() {
                 slot.isConnected,
                 slot.isSimulating,
               );
+            const { pass: slotPass, fail: slotFail } = getSlotPassFail(slot);
             return (
               <LcdDisplay
                 key={slot.id}
@@ -469,6 +574,8 @@ export function App() {
                 isMirroring={isAdmin || effectiveMirroring}
                 lastSerialLine={slot.lastSerialLine}
                 lastSerialLines={slot.lastSerialLines}
+                passCount={slotPass}
+                failCount={slotFail}
                 onConnect={isOperator ? () => connectSlot(idx) : undefined}
                 onDisconnect={
                   isOperator ? () => disconnectSlot(idx) : undefined
@@ -477,10 +584,6 @@ export function App() {
             );
           })}
         </main>
-      )}
-
-      {isOperator && (
-        <SketchModal isOpen={sketchOpen} onClose={() => setSketchOpen(false)} />
       )}
     </div>
   );

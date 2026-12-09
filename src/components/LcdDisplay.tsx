@@ -13,6 +13,8 @@ interface LcdDisplayProps {
   isMirroring?: boolean;
   lastSerialLine?: string;
   lastSerialLines?: string[];
+  passCount?: number;
+  failCount?: number;
   onConnect?: () => void;
   onDisconnect?: () => void;
 }
@@ -29,6 +31,8 @@ export function LcdDisplay({
   isMirroring = false,
   lastSerialLine,
   lastSerialLines,
+  passCount,
+  failCount,
   onConnect,
   onDisconnect,
 }: LcdDisplayProps) {
@@ -110,7 +114,14 @@ export function LcdDisplay({
                 ? "DEMO ACTIVE"
                 : "STANDBY · 20×4"}
           </span>
-          <span>INA219 @ 13V DC</span>
+          {passCount !== undefined && failCount !== undefined && isActive ? (
+            <span className="lcd-pf-pills">
+              <span className="lcd-pf-pill lcd-pf-pass">P:{passCount}</span>
+              <span className="lcd-pf-pill lcd-pf-fail">F:{failCount}</span>
+            </span>
+          ) : (
+            <span>INA219 @ 13V DC</span>
+          )}
         </div>
       </div>
 

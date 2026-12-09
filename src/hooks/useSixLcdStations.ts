@@ -60,7 +60,6 @@ export function useSixLcdStations(autoConnect = false) {
   );
   const [baudRate, setBaudRate] = useState<number>(9600);
   const [slots, setSlots] = useState<LcdSlotData[]>(createInitialSlots);
-  const [isDemoAll, setIsDemoAll] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   const runtimesRef = useRef<PortRuntime[]>(
@@ -72,8 +71,6 @@ export function useSixLcdStations(autoConnect = false) {
       failMessage: null,
     })),
   );
-  const demoTimerRef = useRef<number | null>(null);
-  const demoTickRef = useRef<number>(0);
 
   const processSlotLine = useCallback((slotIndex: number, line: string) => {
     const trimmed = line.replace(/[^\x20-\x7E]/g, "").trim();
@@ -191,26 +188,6 @@ export function useSixLcdStations(autoConnect = false) {
     );
   }, []);
 
-  const stopDemoAll = useCallback(() => {
-    if (demoTimerRef.current !== null) {
-      window.clearInterval(demoTimerRef.current);
-      demoTimerRef.current = null;
-    }
-    setIsDemoAll(false);
-    setSlots((prev) =>
-      prev.map((slot) =>
-        slot.isSimulating
-          ? {
-              ...slot,
-              isSimulating: false,
-              failMessage: null,
-              telemetry: { ...INITIAL_TELEMETRY },
-            }
-          : slot,
-      ),
-    );
-  }, []);
-
   const openAndReadPort = useCallback(
     async (slotIndex: number, port: SerialPort) => {
       const rt = runtimesRef.current[slotIndex];
@@ -287,10 +264,6 @@ export function useSixLcdStations(autoConnect = false) {
         return;
       }
 
-      if (isDemoAll) {
-        stopDemoAll();
-      }
-
       try {
         const port = await navigator.serial.requestPort();
         await openAndReadPort(slotIndex, port);
@@ -303,71 +276,8 @@ export function useSixLcdStations(autoConnect = false) {
         await disconnectSlot(slotIndex);
       }
     },
-    [disconnectSlot, isDemoAll, isSupported, openAndReadPort, stopDemoAll],
+    [disconnectSlot, isSupported, openAndReadPort],
   );
-
-  const startDemoAll = useCallback(() => {
-    setError(null);
-    if (demoTimerRef.current !== null) {
-      window.clearInterval(demoTimerRef.current);
-    }
-    demoTickRef.current = 0;
-    setIsDemoAll(true);
-
-    setSlots((prev) =>
-      prev.map((slot, idx) => {
-        if (slot.isConnected) return slot;
-        runtimesRef.current[idx].prevState = "IDLE";
-        runtimesRef.current[idx].failMessage = null;
-        return {
-          ...slot,
-          isSimulating: true,
-          failMessage: null,
-          telemetry: { ...INITIAL_TELEMETRY, voltage: 13.02 },
-        };
-      }),
-    );
-
-    const runStep = () => {
-      const tick = demoTickRef.current++;
-
-      for (let i = 0; i < SLOT_COUNT; i++) {
-        if (runtimesRef.current[i].port) continue;
-        // Stagger each LCD by 3 steps so all 6 views look alive and varied
-        const phase = (tick + i * 3) % 18;
-        const v = (12.96 + (i % 3) * 0.04 + Math.random() * 0.06).toFixed(2);
-        let line = "";
-
-        if (phase === 0 || phase === 1) {
-          line = `[STATE: IDLE] Voltage: ${v}V | Current: 0.000A | Power: 0.00W | R1: OFF | R2: OFF`;
-        } else if (phase >= 2 && phase <= 5) {
-          const on = phase % 2 === 0;
-          const c = on ? (1.36 + Math.random() * 0.04).toFixed(3) : "0.000";
-          const w = on ? (Number(v) * Number(c)).toFixed(2) : "0.00";
-          line = `[STATE: TEST_18W_FLICKER] Voltage: ${v}V | Current: ${c}A | Power: ${w}W | R1: ${on ? "ON" : "OFF"} | R2: OFF`;
-        } else if (phase >= 6 && phase <= 9) {
-          const c = (1.37 + Math.random() * 0.04).toFixed(3);
-          const w = (Number(v) * Number(c)).toFixed(2);
-          line = `[STATE: TEST_18W_STEADY] Voltage: ${v}V | Current: ${c}A | Power: ${w}W | R1: ON | R2: OFF`;
-        } else if (phase >= 10 && phase <= 12) {
-          const c = (0.4 + Math.random() * 0.03).toFixed(3);
-          const w = (Number(v) * Number(c)).toFixed(2);
-          line = `[STATE: TEST_5W_STEADY] Voltage: ${v}V | Current: ${c}A | Power: ${w}W | R1: OFF | R2: ON`;
-        } else if (phase >= 13 && phase <= 15) {
-          const c = (1.78 + Math.random() * 0.05).toFixed(3);
-          const w = (Number(v) * Number(c)).toFixed(2);
-          line = `[STATE: TEST_COMBINED] Voltage: ${v}V | Current: ${c}A | Power: ${w}W | R1: ON | R2: ON`;
-        } else {
-          line = `[STATE: PASS] Voltage: ${v}V | Current: 0.000A | Power: 23.15W | R1: OFF | R2: OFF`;
-        }
-
-        processSlotLine(i, line);
-      }
-    };
-
-    runStep();
-    demoTimerRef.current = window.setInterval(runStep, 900);
-  }, [processSlotLine]);
 
   // Auto-connect to previously authorized COM ports when Operator is active
   useEffect(() => {
@@ -405,9 +315,6 @@ export function useSixLcdStations(autoConnect = false) {
   useEffect(() => {
     const currentRuntimes = runtimesRef.current;
     return () => {
-      if (demoTimerRef.current !== null) {
-        window.clearInterval(demoTimerRef.current);
-      }
       for (let i = 0; i < SLOT_COUNT; i++) {
         currentRuntimes[i].keepReading = false;
       }
@@ -421,12 +328,9 @@ export function useSixLcdStations(autoConnect = false) {
     baudRate,
     setBaudRate,
     slots,
-    isDemoAll,
     anyConnected,
     error,
     connectSlot,
     disconnectSlot,
-    startDemoAll,
-    stopDemoAll,
   };
 }

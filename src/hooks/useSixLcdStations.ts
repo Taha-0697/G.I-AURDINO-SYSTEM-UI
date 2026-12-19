@@ -191,12 +191,24 @@ export function useSixLcdStations() {
     rt.keepReading = false;
     try {
       if (rt.reader) {
-        await rt.reader.cancel();
-        rt.reader.releaseLock();
+        try {
+          await rt.reader.cancel();
+        } catch {
+          // Ignore cancel error
+        }
+        try {
+          rt.reader.releaseLock();
+        } catch {
+          // Ignore releaseLock error
+        }
         rt.reader = null;
       }
       if (rt.port) {
-        await rt.port.close();
+        try {
+          await rt.port.close();
+        } catch {
+          // Ignore close error
+        }
         rt.port = null;
       }
     } catch {
@@ -220,46 +232,67 @@ export function useSixLcdStations() {
 
   const openAndReadPort = useCallback(
     async (slotIndex: number, port: SerialPort) => {
+      const existingIdx = runtimesRef.current.findIndex(
+        (item) => item.port === port,
+      );
+      if (existingIdx !== -1 && existingIdx !== slotIndex) {
+        setError(
+          `This COM port is already connected to LCD #${existingIdx + 1}.`,
+        );
+        return;
+      }
+
       const rt = runtimesRef.current[slotIndex];
       if (rt.port === port && rt.keepReading) return;
 
-      if (!port.readable) {
-        await port.open({ baudRate });
-      }
-      try {
-        await port.setSignals({
-          dataTerminalReady: true,
-          requestToSend: false,
-        });
-      } catch {
-        // Ignore if adapter does not support setSignals
-      }
-
+      // Reserve slot synchronously before any await so Connect All never collides
       rt.port = port;
       rt.keepReading = true;
       rt.prevState = "IDLE";
       rt.failMessage = null;
 
-      const portLabel = formatPortLabel(port);
-
-      setSlots((prev) =>
-        prev.map((slot, idx) =>
-          idx === slotIndex
-            ? {
-                ...slot,
-                isConnected: true,
-                isSimulating: false,
-                portName: portLabel,
-              }
-            : slot,
-        ),
-      );
-
-      const decoder = new TextDecoder();
-      let buffer = "";
-
       try {
+        if (!port.readable) {
+          await port.open({ baudRate });
+        }
+        try {
+          await port.setSignals({
+            dataTerminalReady: true,
+            requestToSend: false,
+          });
+        } catch {
+          // Ignore if adapter does not support setSignals
+        }
+
+        if (port.readable?.locked) {
+          setError(
+            `COM port for LCD #${slotIndex + 1} is already locked by another reader.`,
+          );
+          rt.port = null;
+          rt.keepReading = false;
+          return;
+        }
+
+        const portLabel = formatPortLabel(port);
+
+        setSlots((prev) =>
+          prev.map((slot, idx) =>
+            idx === slotIndex
+              ? {
+                  ...slot,
+                  isConnected: true,
+                  isSimulating: false,
+                  portName: portLabel,
+                }
+              : slot,
+          ),
+        );
+
+        const decoder = new TextDecoder();
+        let buffer = "";
+
         while (port.readable && rt.keepReading) {
+          if (port.readable.locked) break;
           const reader = port.readable.getReader();
           rt.reader = reader;
           try {
@@ -289,7 +322,11 @@ export function useSixLcdStations() {
               }
             }
           } finally {
-            reader.releaseLock();
+            try {
+              reader.releaseLock();
+            } catch {
+              // Ignore releaseLock if already released
+            }
             rt.reader = null;
           }
         }
@@ -298,7 +335,9 @@ export function useSixLcdStations() {
           err instanceof Error ? err.message : "Serial connection lost.";
         setError(msg);
       } finally {
-        await disconnectSlot(slotIndex);
+        if (rt.port === port) {
+          await disconnectSlot(slotIndex);
+        }
       }
     },
     [baudRate, disconnectSlot, processSlotLine],

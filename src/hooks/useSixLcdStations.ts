@@ -108,6 +108,101 @@ function normalizeComNumber(raw: string): string {
   return cleaned.slice(0, 10);
 }
 
+interface HelperPortInfo {
+  com: string;
+  name: string;
+  vid: string | null;
+  pid: string | null;
+}
+
+async function fetchSystemComPorts(): Promise<HelperPortInfo[]> {
+  const endpoints = ["/api/com-ports", "http://127.0.0.1:4190/ports"];
+  for (const url of endpoints) {
+    try {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 900);
+      const res = await fetch(url, { signal: controller.signal });
+      window.clearTimeout(timer);
+      if (!res.ok) continue;
+      const contentType = res.headers.get("content-type") ?? "";
+      if (!contentType.includes("application/json")) continue;
+      const data = (await res.json()) as { ports?: HelperPortInfo[] };
+      if (Array.isArray(data.ports) && data.ports.length > 0) {
+        return data.ports;
+      }
+    } catch {
+      // Endpoint unavailable; try next
+    }
+  }
+  return [];
+}
+
+async function detectWindowsComNumber(
+  port: SerialPort,
+  usedComNumbers: Set<string>,
+): Promise<string | undefined> {
+  try {
+    const info = port.getInfo?.();
+    if (info?.usbVendorId === undefined) return undefined;
+    const vid = info.usbVendorId.toString(16).toUpperCase().padStart(4, "0");
+    const pid =
+      info.usbProductId !== undefined
+        ? info.usbProductId.toString(16).toUpperCase().padStart(4, "0")
+        : null;
+
+    const systemPorts = await fetchSystemComPorts();
+    const matches = systemPorts.filter(
+      (p) => p.vid === vid && (!pid || p.pid === pid),
+    );
+    const available = matches.find((m) => !usedComNumbers.has(m.com));
+    if (available) {
+      return available.com;
+    }
+    if (matches.length > 0) {
+      return matches[0].com;
+    }
+  } catch {
+    // Ignore detection errors
+  }
+  return undefined;
+}
+
+interface HelperPortInfo {
+  com: string;
+  name: string;
+  vid: string | null;
+  pid: string | null;
+}
+
+async function detectWindowsComNumber(
+  port: SerialPort,
+): Promise<string | undefined> {
+  try {
+    const info = port.getInfo?.();
+    if (info?.usbVendorId === undefined) return undefined;
+    const vid = info.usbVendorId.toString(16).toUpperCase().padStart(4, "0");
+    const pid =
+      info.usbProductId !== undefined
+        ? info.usbProductId.toString(16).toUpperCase().padStart(4, "0")
+        : null;
+
+    const systemPorts = await fetchSystemComPorts();
+    const matches = systemPorts.filter(
+      (p) => p.vid === vid && (!pid || p.pid === pid),
+    );
+    const available = matches.find((m) => !usedComNumbers.has(m.com));
+    if (available) {
+      return available.com;
+    }
+    if (matches.length > 0) {
+      return matches[0].com;
+    }
+  } catch {
+    // Ignore detection errors
+  }
+  return undefined;
+}
+
 export function useSixLcdStations() {
   const [isSupported] = useState<boolean>(
     () => typeof navigator !== "undefined" && "serial" in navigator,
@@ -317,8 +412,12 @@ export function useSixLcdStations() {
           // Ignore storage errors
         }
 
-        setSlots((prev) =>
-          prev.map((slot, idx) =>
+        const usedComs = new Set<string>();
+        setSlots((prev) => {
+          for (const s of prev) {
+            if (s.isConnected && s.comNumber) usedComs.add(s.comNumber);
+          }
+          return prev.map((slot, idx) =>
             idx === slotIndex
               ? {
                   ...slot,
@@ -328,8 +427,42 @@ export function useSixLcdStations() {
                   comNumber: savedCom,
                 }
               : slot,
-          ),
-        );
+          );
+        });
+
+        void detectWindowsComNumber(port, usedComs).then((detected) => {
+          if (!detected || rt.port !== port) return;
+          try {
+            window.localStorage.setItem(
+              getPortStorageKey(port, slotIndex),
+              detected,
+            );
+          } catch {
+            // Ignore storage errors
+          }
+          setSlots((prev) =>
+            prev.map((slot, idx) =>
+              idx === slotIndex ? { ...slot, comNumber: detected } : slot,
+            ),
+          );
+        });
+
+        void detectWindowsComNumber(port, usedComs).then((detected) => {
+          if (!detected || rt.port !== port) return;
+          try {
+            window.localStorage.setItem(
+              getPortStorageKey(port, slotIndex),
+              detected,
+            );
+          } catch {
+            // Ignore storage errors
+          }
+          setSlots((prev) =>
+            prev.map((slot, idx) =>
+              idx === slotIndex ? { ...slot, comNumber: detected } : slot,
+            ),
+          );
+        });
 
         const decoder = new TextDecoder();
         let buffer = "";

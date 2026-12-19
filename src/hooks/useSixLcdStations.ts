@@ -122,26 +122,38 @@ interface HelperPortInfo {
   pid: string | null;
 }
 
+let cachedPortsPromise: Promise<HelperPortInfo[]> | null = null;
+let cachedPortsAt = 0;
+
 async function fetchSystemComPorts(): Promise<HelperPortInfo[]> {
-  const endpoints = ["/api/com-ports", "http://127.0.0.1:4190/ports"];
-  for (const url of endpoints) {
-    try {
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 900);
-      const res = await fetch(url, { signal: controller.signal });
-      window.clearTimeout(timer);
-      if (!res.ok) continue;
-      const contentType = res.headers.get("content-type") ?? "";
-      if (!contentType.includes("application/json")) continue;
-      const data = (await res.json()) as { ports?: HelperPortInfo[] };
-      if (Array.isArray(data.ports) && data.ports.length > 0) {
-        return data.ports;
-      }
-    } catch {
-      // Endpoint unavailable; try next
-    }
+  if (cachedPortsPromise && Date.now() - cachedPortsAt < 4000) {
+    return cachedPortsPromise;
   }
-  return [];
+
+  cachedPortsAt = Date.now();
+  cachedPortsPromise = (async () => {
+    const endpoints = ["/api/com-ports", "http://127.0.0.1:4190/ports"];
+    for (const url of endpoints) {
+      try {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 1500);
+        const res = await fetch(url, { signal: controller.signal });
+        window.clearTimeout(timer);
+        if (!res.ok) continue;
+        const contentType = res.headers.get("content-type") ?? "";
+        if (!contentType.includes("application/json")) continue;
+        const data = (await res.json()) as { ports?: HelperPortInfo[] };
+        if (Array.isArray(data.ports) && data.ports.length > 0) {
+          return data.ports;
+        }
+      } catch {
+        // Endpoint unavailable; try next
+      }
+    }
+    return [];
+  })();
+
+  return cachedPortsPromise;
 }
 
 async function detectWindowsComNumber(
@@ -338,7 +350,7 @@ export function useSixLcdStations() {
   }, []);
 
   const openAndReadPort = useCallback(
-    async (slotIndex: number, port: SerialPort) => {
+    async (slotIndex: number, port: SerialPort, onPortOpened?: () => void) => {
       const existingIdx = runtimesRef.current.findIndex(
         (item) => item.port === port,
       );
@@ -346,11 +358,15 @@ export function useSixLcdStations() {
         setError(
           `This COM port is already connected to LCD #${existingIdx + 1}.`,
         );
+        onPortOpened?.();
         return;
       }
 
       const rt = runtimesRef.current[slotIndex];
-      if (rt.port === port && rt.keepReading) return;
+      if (rt.port === port && rt.keepReading) {
+        onPortOpened?.();
+        return;
+      }
 
       // Reserve slot synchronously before any await so Connect All never collides
       rt.port = port;
@@ -358,8 +374,6 @@ export function useSixLcdStations() {
       rt.hasReceivedData = false;
       rt.prevState = "IDLE";
       rt.failMessage = null;
-
-      let dtrWakeupTimer: number | null = null;
 
       try {
         if (!port.readable) {
@@ -380,6 +394,7 @@ export function useSixLcdStations() {
           );
           rt.port = null;
           rt.keepReading = false;
+          onPortOpened?.();
           return;
         }
 
@@ -412,6 +427,8 @@ export function useSixLcdStations() {
           );
         });
 
+        onPortOpened?.();
+
         void detectWindowsComNumber(port, usedComs).then((detected) => {
           if (!detected || rt.port !== port) return;
           try {
@@ -428,26 +445,6 @@ export function useSixLcdStations() {
             ),
           );
         });
-
-        // If Arduino stays silent for 2.5s after opening, pulse DTR once to wake it
-        dtrWakeupTimer = window.setTimeout(async () => {
-          if (!rt.keepReading || rt.hasReceivedData || rt.port !== port) return;
-          try {
-            await port.setSignals({
-              dataTerminalReady: false,
-              requestToSend: false,
-            });
-            await new Promise((r) => window.setTimeout(r, 120));
-            if (rt.keepReading && rt.port === port) {
-              await port.setSignals({
-                dataTerminalReady: true,
-                requestToSend: false,
-              });
-            }
-          } catch {
-            // Ignore if setSignals unsupported
-          }
-        }, 2500);
 
         const decoder = new TextDecoder();
         let buffer = "";
@@ -493,13 +490,11 @@ export function useSixLcdStations() {
           }
         }
       } catch (err) {
+        onPortOpened?.();
         const msg =
           err instanceof Error ? err.message : "Serial connection lost.";
         setError(msg);
       } finally {
-        if (dtrWakeupTimer !== null) {
-          window.clearTimeout(dtrWakeupTimer);
-        }
         if (rt.port === port) {
           await disconnectSlot(slotIndex);
         }
@@ -569,30 +564,43 @@ export function useSixLcdStations() {
       setIsConnectingAll(true);
       setConnectProgress({ connected: 0, receiving: 0, total: count });
 
-      const assignedSlots: number[] = [];
+      const assignedSlots: Array<{ slotIdx: number; port: SerialPort }> = [];
       for (let i = 0; i < count; i++) {
         const slotIdx = freeIndices[i];
-        assignedSlots.push(slotIdx);
-        void openAndReadPort(slotIdx, targetPorts[i]);
+        const port = targetPorts[i];
+        assignedSlots.push({ slotIdx, port });
 
-        setConnectProgress((prev) => ({
-          ...prev,
+        // Wait for each port.open() to finish before opening the next one
+        await new Promise<void>((resolve) => {
+          const fallback = window.setTimeout(resolve, 1500);
+          void openAndReadPort(slotIdx, port, () => {
+            window.clearTimeout(fallback);
+            resolve();
+          });
+        });
+
+        setConnectProgress({
           connected: i + 1,
-        }));
+          receiving: assignedSlots.filter(
+            (a) => runtimesRef.current[a.slotIdx].hasReceivedData,
+          ).length,
+          total: count,
+        });
 
         if (i < count - 1) {
-          await new Promise((r) => window.setTimeout(r, 320));
+          await new Promise((r) => window.setTimeout(r, 250));
         }
       }
 
-      // Wait until all connected ports receive serial data (or 6.5s max) before revealing all LCDs
+      // Wait for serial data; if any port is still silent after 4.5s, auto-reopen it once
+      let retriedSilent = false;
       const waitStart = Date.now();
-      while (Date.now() - waitStart < 6500) {
+      while (Date.now() - waitStart < 12000) {
         const connectedNow = assignedSlots.filter(
-          (idx) => runtimesRef.current[idx].port !== null,
+          (a) => runtimesRef.current[a.slotIdx].port !== null,
         ).length;
         const receivingNow = assignedSlots.filter(
-          (idx) => runtimesRef.current[idx].hasReceivedData,
+          (a) => runtimesRef.current[a.slotIdx].hasReceivedData,
         ).length;
 
         setConnectProgress({
@@ -604,7 +612,28 @@ export function useSixLcdStations() {
         if (receivingNow >= count || connectedNow === 0) {
           break;
         }
-        await new Promise((r) => window.setTimeout(r, 200));
+
+        if (!retriedSilent && Date.now() - waitStart >= 4500) {
+          retriedSilent = true;
+          const silentOnes = assignedSlots.filter(
+            (a) =>
+              runtimesRef.current[a.slotIdx].port !== null &&
+              !runtimesRef.current[a.slotIdx].hasReceivedData,
+          );
+          for (const item of silentOnes) {
+            await disconnectSlot(item.slotIdx);
+            await new Promise((r) => window.setTimeout(r, 250));
+            await new Promise<void>((resolve) => {
+              const fallback = window.setTimeout(resolve, 1500);
+              void openAndReadPort(item.slotIdx, item.port, () => {
+                window.clearTimeout(fallback);
+                resolve();
+              });
+            });
+          }
+        }
+
+        await new Promise((r) => window.setTimeout(r, 250));
       }
     } catch (err) {
       const msg =
@@ -615,7 +644,7 @@ export function useSixLcdStations() {
     } finally {
       setIsConnectingAll(false);
     }
-  }, [isSupported, openAndReadPort]);
+  }, [disconnectSlot, isSupported, openAndReadPort]);
 
   const disconnectAllSlots = useCallback(async () => {
     setError(null);

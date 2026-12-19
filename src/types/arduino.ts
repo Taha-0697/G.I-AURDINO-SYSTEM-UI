@@ -44,6 +44,8 @@ export interface PowerSample {
 
 export type LcdTheme = "green" | "blue";
 
+export type TesterProfile = "18w+5w" | "10w+5w" | "10w";
+
 export type UserRole = "operator" | "admin";
 
 export type HostMode = "com" | "demo" | "offline";
@@ -57,6 +59,7 @@ export interface LcdSlotData {
   isSimulating: boolean;
   portName?: string;
   comNumber?: string;
+  testerProfile?: TesterProfile;
   telemetry: TelemetryData;
   counters: Counters;
   failMessage: string | null;

@@ -577,6 +577,7 @@ export function App() {
                   slot.failMessage,
                   slot.isConnected,
                   slot.isSimulating,
+                  fallback.testerProfile ?? slot.testerProfile,
                 );
                 base[fallback.lcdRowUpdate.row] = fallback.lcdRowUpdate.text;
                 lines = base;
@@ -590,6 +591,7 @@ export function App() {
                 slot.failMessage,
                 slot.isConnected,
                 slot.isSimulating,
+                slot.testerProfile,
               );
             const { pass: slotPass, fail: slotFail } = getSlotPassFail(slot);
             return (

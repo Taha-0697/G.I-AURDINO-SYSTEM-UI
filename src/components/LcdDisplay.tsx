@@ -62,7 +62,10 @@ export function LcdDisplay({
       <div className="panel-header">
         <div className="panel-title-group">
           <span className="hardware-tag">20×4</span>
-          <h2>{title}</h2>
+          <h2>
+            {title}
+            {isConnected && comNumber ? ` · ${comNumber}` : ""}
+          </h2>
         </div>
         <div className="lcd-controls">
           <span className={`state-pill state-${state.toLowerCase()}`}>

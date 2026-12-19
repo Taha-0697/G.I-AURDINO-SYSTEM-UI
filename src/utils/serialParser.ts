@@ -2,6 +2,7 @@ import type {
   Counters,
   SerialLogEntry,
   TelemetryData,
+  TesterProfile,
   TestState,
 } from "../types/arduino";
 
@@ -56,6 +57,7 @@ export interface ParsedLineResult {
   countersReset?: boolean;
   alarmCleared?: boolean;
   lcdRowUpdate?: { row: 0 | 1 | 2 | 3; text: string };
+  testerProfile?: TesterProfile;
 }
 
 export function parseSerialLine(line: string): ParsedLineResult {
@@ -87,9 +89,30 @@ export function parseSerialLine(line: string): ParsedLineResult {
       }
     }
 
+    const upper = rawText.toUpperCase();
+    let inferredProfile: TesterProfile | undefined;
+    if (
+      upper.includes("MODE 2") ||
+      upper.includes("10W + 5W") ||
+      upper.includes("10W BULB") ||
+      upper.includes("M2 ") ||
+      upper.includes("M10 ")
+    ) {
+      inferredProfile = "10w+5w";
+    } else if (
+      upper.includes("MODE 1") ||
+      upper.includes("18W + 5W") ||
+      upper.includes("18W BULB") ||
+      upper.includes("M1 ") ||
+      upper.includes("M18 ")
+    ) {
+      inferredProfile = "18w+5w";
+    }
+
     return {
       lcdRowUpdate: { row, text },
       newState: inferredState,
+      testerProfile: inferredProfile,
       telemetryPatch: inferredState
         ? {
             state: inferredState,
@@ -121,6 +144,7 @@ export function parseSerialLine(line: string): ParsedLineResult {
 
     return {
       newState: state,
+      testerProfile: "10w",
       telemetryPatch: {
         state,
         voltage,
@@ -148,6 +172,7 @@ export function parseSerialLine(line: string): ParsedLineResult {
 
     return {
       newState: state,
+      testerProfile: "18w+5w",
       telemetryPatch: {
         state,
         voltage,
@@ -252,6 +277,7 @@ export function buildLcdLines(
   failMessage: string | null,
   isConnected: boolean,
   isSimulating: boolean,
+  testerProfile: TesterProfile = "18w+5w",
 ): [string, string, string, string] {
   if (!isConnected && !isSimulating) {
     return [
@@ -268,11 +294,32 @@ export function buildLcdLines(
 
   const row0 = `V:${vStr}V I:${iStr}A`;
   const row1 = `POWER:${wStr}W`;
-  const row2 = `18:P${counters.pass18W}/F${counters.fail18W} 5:P${counters.pass5W}/F${counters.fail5W}`;
-  const row3 = `P:${counters.passCount} F:${counters.failCount} V:${vStr}V`;
+  const row2 =
+    testerProfile === "10w"
+      ? `MODE:10W  RLY:${telemetry.relay1 ? "ON" : "OFF"}`
+      : testerProfile === "10w+5w"
+        ? `10:P${counters.pass18W}/F${counters.fail18W} 5:P${counters.pass5W}/F${counters.fail5W}`
+        : `18:P${counters.pass18W}/F${counters.fail18W} 5:P${counters.pass5W}/F${counters.fail5W}`;
+  const row3 =
+    testerProfile === "10w"
+      ? `OK:${counters.passCount} NG:${counters.failCount} V:${vStr}V`
+      : testerProfile === "10w+5w"
+        ? `M2 P:${counters.passCount} F:${counters.failCount} V:${vStr}V`
+        : `P:${counters.passCount} F:${counters.failCount} V:${vStr}V`;
 
   if (telemetry.state === "TEST_18W_FLICKER") {
-    return [pad20("TEST 18W START..."), pad20(""), pad20(""), pad20("")];
+    return [
+      pad20(
+        testerProfile === "10w"
+          ? "10W FLICKER TEST..."
+          : testerProfile === "10w+5w"
+            ? "TEST 10W START..."
+            : "TEST 18W START...",
+      ),
+      pad20(""),
+      pad20(""),
+      pad20(""),
+    ];
   }
 
   if (telemetry.state === "TEST_COMBINED") {

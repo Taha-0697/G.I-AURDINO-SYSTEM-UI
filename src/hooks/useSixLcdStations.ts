@@ -178,6 +178,8 @@ export function useSixLcdStations() {
           ? { ...slot.telemetry, ...parsed.telemetryPatch }
           : slot.telemetry;
 
+        const nextProfile = parsed.testerProfile ?? slot.testerProfile;
+
         let nextRawLcdLines = slot.rawLcdLines;
         if (parsed.lcdRowUpdate) {
           const base: [string, string, string, string] = slot.rawLcdLines
@@ -188,6 +190,7 @@ export function useSixLcdStations() {
                 nextFailMsg,
                 slot.isConnected,
                 slot.isSimulating,
+                nextProfile,
               );
           base[parsed.lcdRowUpdate.row] = parsed.lcdRowUpdate.text;
           nextRawLcdLines = base;
@@ -205,6 +208,7 @@ export function useSixLcdStations() {
           counters: nextCounters,
           failMessage: nextFailMsg,
           telemetry: nextTelemetry,
+          testerProfile: nextProfile,
           lastSerialLine: trimmed,
           lastSerialLines: nextLastSerialLines,
           rawLcdLines: nextRawLcdLines,
@@ -249,6 +253,7 @@ export function useSixLcdStations() {
               isConnected: false,
               portName: undefined,
               comNumber: undefined,
+              testerProfile: undefined,
               lastSerialLine: undefined,
               lastSerialLines: undefined,
               rawLcdLines: undefined,

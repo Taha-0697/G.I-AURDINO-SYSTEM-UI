@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { viteSingleFile } from "vite-plugin-singlefile";
 
 function queryWindowsComPorts(): Promise<
   Array<{ com: string; name: string; vid: string | null; pid: string | null }>
@@ -73,6 +74,18 @@ function comPortApiPlugin(): Plugin {
 }
 
 // https://vite.dev/config/
-export default defineConfig({
-  plugins: [react(), comPortApiPlugin()],
+export default defineConfig(({ mode }) => {
+  const isOffline = mode === "offline";
+  return {
+    base: isOffline ? "./" : "/",
+    plugins: isOffline
+      ? [react(), viteSingleFile()]
+      : [react(), comPortApiPlugin()],
+    build: isOffline
+      ? {
+          outDir: "offline",
+          emptyOutDir: true,
+        }
+      : undefined,
+  };
 });

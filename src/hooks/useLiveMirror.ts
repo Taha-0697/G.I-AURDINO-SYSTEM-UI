@@ -37,7 +37,14 @@ export function useLiveMirror(options: UseLiveMirrorOptions) {
 
   const isLocalHostActive = hostMode !== "offline";
   const [room] = useState<string>(getRoomFromUrl);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>("connecting");
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true,
+  );
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
+    typeof navigator !== "undefined" && !navigator.onLine
+      ? "offline"
+      : "connecting",
+  );
   const [brokerIndex, setBrokerIndex] = useState<number>(0);
   const [broadcastEnabled, setBroadcastEnabled] = useState<boolean>(true);
   const [remoteSnapshot, setRemoteSnapshot] = useState<MirroredSnapshot | null>(
@@ -76,8 +83,30 @@ export function useLiveMirror(options: UseLiveMirrorOptions) {
     };
   }, [selfId, hostMode, baudRate, lcdTheme, slots]);
 
-  // Connect to public WSS MQTT broker for cross-network live mirroring
+  // Track browser online/offline transitions
   useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      setSyncStatus("connecting");
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      setSyncStatus("offline");
+    };
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  // Connect to public WSS MQTT broker for cross-network live mirroring when online
+  useEffect(() => {
+    if (!isOnline) {
+      return;
+    }
+
     const brokerUrl = MQTT_BROKERS[brokerIndex % MQTT_BROKERS.length];
     const client = mqtt.connect(brokerUrl, {
       clientId: `${selfId}-${Date.now().toString(36)}`,
@@ -142,7 +171,7 @@ export function useLiveMirror(options: UseLiveMirrorOptions) {
       client.end(true);
       clientRef.current = null;
     };
-  }, [topic, selfId, brokerIndex]);
+  }, [topic, selfId, brokerIndex, isOnline]);
 
   // Publish updates when acting as local host
   useEffect(() => {

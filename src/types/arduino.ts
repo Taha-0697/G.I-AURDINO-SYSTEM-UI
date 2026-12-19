@@ -50,7 +50,7 @@ export type UserRole = "operator" | "admin";
 
 export type HostMode = "com" | "demo" | "offline";
 
-export type SyncStatus = "connecting" | "connected" | "error";
+export type SyncStatus = "connecting" | "connected" | "offline" | "error";
 
 export interface LcdSlotData {
   id: number;

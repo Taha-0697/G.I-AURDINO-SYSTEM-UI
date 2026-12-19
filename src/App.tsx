@@ -307,9 +307,11 @@ export function App() {
             <span className="status-text">
               {syncStatus === "connected"
                 ? "Cloud Sync: Online"
-                : syncStatus === "connecting"
-                  ? "Cloud Sync: Connecting..."
-                  : "Cloud Sync: Reconnecting"}
+                : syncStatus === "offline"
+                  ? "Offline Mode (Local USB)"
+                  : syncStatus === "connecting"
+                    ? "Cloud Sync: Connecting..."
+                    : "Cloud Sync: Reconnecting"}
             </span>
           </div>
 

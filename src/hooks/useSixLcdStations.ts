@@ -50,8 +50,15 @@ interface PortRuntime {
   port: SerialPort | null;
   reader: ReadableStreamDefaultReader<Uint8Array> | null;
   keepReading: boolean;
+  hasReceivedData: boolean;
   prevState: TestState;
   failMessage: string | null;
+}
+
+export interface ConnectAllProgress {
+  connected: number;
+  receiving: number;
+  total: number;
 }
 
 const USB_VENDOR_NAMES: Record<number, string> = {
@@ -167,48 +174,18 @@ async function detectWindowsComNumber(
   return undefined;
 }
 
-interface HelperPortInfo {
-  com: string;
-  name: string;
-  vid: string | null;
-  pid: string | null;
-}
-
-async function detectWindowsComNumber(
-  port: SerialPort,
-): Promise<string | undefined> {
-  try {
-    const info = port.getInfo?.();
-    if (info?.usbVendorId === undefined) return undefined;
-    const vid = info.usbVendorId.toString(16).toUpperCase().padStart(4, "0");
-    const pid =
-      info.usbProductId !== undefined
-        ? info.usbProductId.toString(16).toUpperCase().padStart(4, "0")
-        : null;
-
-    const systemPorts = await fetchSystemComPorts();
-    const matches = systemPorts.filter(
-      (p) => p.vid === vid && (!pid || p.pid === pid),
-    );
-    const available = matches.find((m) => !usedComNumbers.has(m.com));
-    if (available) {
-      return available.com;
-    }
-    if (matches.length > 0) {
-      return matches[0].com;
-    }
-  } catch {
-    // Ignore detection errors
-  }
-  return undefined;
-}
-
 export function useSixLcdStations() {
   const [isSupported] = useState<boolean>(
     () => typeof navigator !== "undefined" && "serial" in navigator,
   );
   const [baudRate, setBaudRate] = useState<number>(9600);
   const [slots, setSlots] = useState<LcdSlotData[]>(createInitialSlots);
+  const [isConnectingAll, setIsConnectingAll] = useState<boolean>(false);
+  const [connectProgress, setConnectProgress] = useState<ConnectAllProgress>({
+    connected: 0,
+    receiving: 0,
+    total: 0,
+  });
   const [error, setError] = useState<string | null>(null);
 
   const runtimesRef = useRef<PortRuntime[]>(
@@ -216,6 +193,7 @@ export function useSixLcdStations() {
       port: null,
       reader: null,
       keepReading: false,
+      hasReceivedData: false,
       prevState: "IDLE" as TestState,
       failMessage: null,
     })),
@@ -315,6 +293,7 @@ export function useSixLcdStations() {
   const disconnectSlot = useCallback(async (slotIndex: number) => {
     const rt = runtimesRef.current[slotIndex];
     rt.keepReading = false;
+    rt.hasReceivedData = false;
     try {
       if (rt.reader) {
         try {
@@ -376,8 +355,11 @@ export function useSixLcdStations() {
       // Reserve slot synchronously before any await so Connect All never collides
       rt.port = port;
       rt.keepReading = true;
+      rt.hasReceivedData = false;
       rt.prevState = "IDLE";
       rt.failMessage = null;
+
+      let dtrWakeupTimer: number | null = null;
 
       try {
         if (!port.readable) {
@@ -447,22 +429,25 @@ export function useSixLcdStations() {
           );
         });
 
-        void detectWindowsComNumber(port, usedComs).then((detected) => {
-          if (!detected || rt.port !== port) return;
+        // If Arduino stays silent for 2.5s after opening, pulse DTR once to wake it
+        dtrWakeupTimer = window.setTimeout(async () => {
+          if (!rt.keepReading || rt.hasReceivedData || rt.port !== port) return;
           try {
-            window.localStorage.setItem(
-              getPortStorageKey(port, slotIndex),
-              detected,
-            );
+            await port.setSignals({
+              dataTerminalReady: false,
+              requestToSend: false,
+            });
+            await new Promise((r) => window.setTimeout(r, 120));
+            if (rt.keepReading && rt.port === port) {
+              await port.setSignals({
+                dataTerminalReady: true,
+                requestToSend: false,
+              });
+            }
           } catch {
-            // Ignore storage errors
+            // Ignore if setSignals unsupported
           }
-          setSlots((prev) =>
-            prev.map((slot, idx) =>
-              idx === slotIndex ? { ...slot, comNumber: detected } : slot,
-            ),
-          );
-        });
+        }, 2500);
 
         const decoder = new TextDecoder();
         let buffer = "";
@@ -476,6 +461,7 @@ export function useSixLcdStations() {
               const { value, done } = await reader.read();
               if (done) break;
               if (value) {
+                rt.hasReceivedData = true;
                 buffer += decoder.decode(value, { stream: true });
                 const lines = buffer.split(/\r?\n|\r/);
                 buffer = lines.pop() ?? "";
@@ -511,6 +497,9 @@ export function useSixLcdStations() {
           err instanceof Error ? err.message : "Serial connection lost.";
         setError(msg);
       } finally {
+        if (dtrWakeupTimer !== null) {
+          window.clearTimeout(dtrWakeupTimer);
+        }
         if (rt.port === port) {
           await disconnectSlot(slotIndex);
         }
@@ -554,26 +543,68 @@ export function useSixLcdStations() {
     }
 
     try {
-      const ports = await navigator.serial.getPorts();
-      let openedCount = 0;
+      const allPorts = await navigator.serial.getPorts();
+      const targetPorts = allPorts.filter(
+        (port) =>
+          !runtimesRef.current.some((rt) => rt.port === port && rt.keepReading),
+      );
 
-      for (const port of ports) {
-        const alreadyOpen = runtimesRef.current.some(
-          (rt) => rt.port === port && rt.keepReading,
-        );
-        if (alreadyOpen) continue;
-        const freeIdx = runtimesRef.current.findIndex((rt) => !rt.port);
-        if (freeIdx === -1) break;
-        openedCount += 1;
-        void openAndReadPort(freeIdx, port);
-      }
-
-      if (openedCount === 0) {
+      if (targetPorts.length === 0) {
         const freeIdx = runtimesRef.current.findIndex((rt) => !rt.port);
         if (freeIdx !== -1) {
           const port = await navigator.serial.requestPort();
           await openAndReadPort(freeIdx, port);
         }
+        return;
+      }
+
+      const freeIndices: number[] = [];
+      for (let i = 0; i < SLOT_COUNT; i++) {
+        if (!runtimesRef.current[i].port) freeIndices.push(i);
+      }
+
+      const count = Math.min(targetPorts.length, freeIndices.length);
+      if (count === 0) return;
+
+      setIsConnectingAll(true);
+      setConnectProgress({ connected: 0, receiving: 0, total: count });
+
+      const assignedSlots: number[] = [];
+      for (let i = 0; i < count; i++) {
+        const slotIdx = freeIndices[i];
+        assignedSlots.push(slotIdx);
+        void openAndReadPort(slotIdx, targetPorts[i]);
+
+        setConnectProgress((prev) => ({
+          ...prev,
+          connected: i + 1,
+        }));
+
+        if (i < count - 1) {
+          await new Promise((r) => window.setTimeout(r, 320));
+        }
+      }
+
+      // Wait until all connected ports receive serial data (or 6.5s max) before revealing all LCDs
+      const waitStart = Date.now();
+      while (Date.now() - waitStart < 6500) {
+        const connectedNow = assignedSlots.filter(
+          (idx) => runtimesRef.current[idx].port !== null,
+        ).length;
+        const receivingNow = assignedSlots.filter(
+          (idx) => runtimesRef.current[idx].hasReceivedData,
+        ).length;
+
+        setConnectProgress({
+          connected: connectedNow,
+          receiving: receivingNow,
+          total: count,
+        });
+
+        if (receivingNow >= count || connectedNow === 0) {
+          break;
+        }
+        await new Promise((r) => window.setTimeout(r, 200));
       }
     } catch (err) {
       const msg =
@@ -581,6 +612,8 @@ export function useSixLcdStations() {
       if (!msg.toLowerCase().includes("no port selected")) {
         setError(msg);
       }
+    } finally {
+      setIsConnectingAll(false);
     }
   }, [isSupported, openAndReadPort]);
 
@@ -630,6 +663,8 @@ export function useSixLcdStations() {
     baudRate,
     setBaudRate,
     slots,
+    isConnectingAll,
+    connectProgress,
     anyConnected,
     allConnected,
     error,

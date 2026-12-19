@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Cpu,
   Eye,
+  Loader2,
   LogOut,
   Plug,
   PlugZap,
@@ -90,6 +91,8 @@ export function App() {
     baudRate,
     setBaudRate,
     slots,
+    isConnectingAll,
+    connectProgress,
     anyConnected,
     allConnected,
     error,
@@ -337,11 +340,17 @@ export function App() {
                 type="button"
                 className="btn btn-primary"
                 onClick={connectAllSlots}
-                disabled={!isSupported || allConnected}
+                disabled={!isSupported || allConnected || isConnectingAll}
                 title="Connect all authorized Arduino COM ports (or add a new COM port)"
               >
-                <Plug size={15} />
-                Connect All
+                {isConnectingAll ? (
+                  <Loader2 size={15} className="spin-icon" />
+                ) : (
+                  <Plug size={15} />
+                )}
+                {isConnectingAll
+                  ? `Connecting (${connectProgress.connected}/${connectProgress.total})`
+                  : "Connect All"}
               </button>
 
               {anyConnected && (
@@ -538,7 +547,41 @@ export function App() {
         </div>
       </section>
 
-      {isAdmin && visibleSlots.length === 0 ? (
+      {isConnectingAll ? (
+        <main className="admin-waiting-state">
+          <div className="admin-waiting-card">
+            <Loader2 size={32} className="spin-icon" />
+            <h2>Connecting All COM Ports...</h2>
+            <p className="connect-counter-text">
+              <strong>
+                {connectProgress.connected} / {connectProgress.total}
+              </strong>{" "}
+              COM ports opened ·{" "}
+              <strong>
+                {connectProgress.receiving} / {connectProgress.total}
+              </strong>{" "}
+              receiving serial data
+            </p>
+            <div className="connect-progress-track">
+              <div
+                className="connect-progress-fill"
+                style={{
+                  width: `${
+                    connectProgress.total > 0
+                      ? (connectProgress.receiving / connectProgress.total) *
+                        100
+                      : 0
+                  }%`,
+                }}
+              />
+            </div>
+            <p>
+              Waiting for all Arduinos to initialize so all LCD displays appear
+              together...
+            </p>
+          </div>
+        </main>
+      ) : isAdmin && visibleSlots.length === 0 ? (
         <main className="admin-waiting-state">
           <div className="admin-waiting-card">
             <Radio size={28} />

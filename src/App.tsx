@@ -7,6 +7,7 @@ import {
   Eye,
   LogOut,
   Plug,
+  PlugZap,
   Radio,
   Share2,
   ShieldCheck,
@@ -90,9 +91,12 @@ export function App() {
     setBaudRate,
     slots,
     anyConnected,
+    allConnected,
     error,
     connectSlot,
     disconnectSlot,
+    connectAllSlots,
+    disconnectAllSlots,
   } = useSixLcdStations(isOperator);
 
   const [lcdTheme, setLcdTheme] = useState<LcdTheme>("green");
@@ -330,6 +334,29 @@ export function App() {
 
               <button
                 type="button"
+                className="btn btn-primary"
+                onClick={connectAllSlots}
+                disabled={!isSupported || allConnected}
+                title="Connect all authorized Arduino COM ports (or add a new COM port)"
+              >
+                <Plug size={15} />
+                Connect All
+              </button>
+
+              {anyConnected && (
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={disconnectAllSlots}
+                  title="Disconnect all active COM ports"
+                >
+                  <PlugZap size={15} />
+                  Disconnect All
+                </button>
+              )}
+
+              <button
+                type="button"
                 className="btn btn-ghost"
                 onClick={() =>
                   setLcdTheme((prev) => (prev === "green" ? "blue" : "green"))
@@ -446,7 +473,9 @@ export function App() {
             <span className="cumulative-label">
               <CheckCircle2 size={14} /> Total Pass (All LCDs)
             </span>
-            <strong className="cumulative-value">{cumulativeTotals.pass}</strong>
+            <strong className="cumulative-value">
+              {cumulativeTotals.pass}
+            </strong>
           </button>
 
           <button
@@ -462,7 +491,9 @@ export function App() {
             <span className="cumulative-label">
               <XCircle size={14} /> Total Fail (All LCDs)
             </span>
-            <strong className="cumulative-value">{cumulativeTotals.fail}</strong>
+            <strong className="cumulative-value">
+              {cumulativeTotals.fail}
+            </strong>
           </button>
 
           <button
@@ -527,7 +558,7 @@ export function App() {
                 : ""
           }`}
         >
-          {visibleSlots.map((slot, idx) => {
+          {visibleSlots.map((slot) => {
             let lines = slot.rawLcdLines;
             let effectiveCounters = slot.counters;
             if (!lines && slot.lastSerialLine) {
@@ -576,9 +607,11 @@ export function App() {
                 lastSerialLines={slot.lastSerialLines}
                 passCount={slotPass}
                 failCount={slotFail}
-                onConnect={isOperator ? () => connectSlot(idx) : undefined}
+                onConnect={
+                  isOperator ? () => connectSlot(slot.id - 1) : undefined
+                }
                 onDisconnect={
-                  isOperator ? () => disconnectSlot(idx) : undefined
+                  isOperator ? () => disconnectSlot(slot.id - 1) : undefined
                 }
               />
             );

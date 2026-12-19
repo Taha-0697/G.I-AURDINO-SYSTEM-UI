@@ -137,6 +137,8 @@ export function useSixLcdStations(autoConnect = false) {
               );
           base[parsed.lcdRowUpdate.row] = parsed.lcdRowUpdate.text;
           nextRawLcdLines = base;
+        } else if (parsed.telemetryPatch || parsed.newState) {
+          nextRawLcdLines = undefined;
         }
 
         const nextLastSerialLines = [
@@ -279,6 +281,53 @@ export function useSixLcdStations(autoConnect = false) {
     [disconnectSlot, isSupported, openAndReadPort],
   );
 
+  const connectAllSlots = useCallback(async () => {
+    setError(null);
+    if (!isSupported || !navigator.serial) {
+      setError(
+        "Web Serial API is not supported in this browser. Use Chrome or Edge on desktop.",
+      );
+      return;
+    }
+
+    try {
+      const ports = await navigator.serial.getPorts();
+      let openedCount = 0;
+
+      for (const port of ports) {
+        const alreadyOpen = runtimesRef.current.some(
+          (rt) => rt.port === port && rt.keepReading,
+        );
+        if (alreadyOpen) continue;
+        const freeIdx = runtimesRef.current.findIndex((rt) => !rt.port);
+        if (freeIdx === -1) break;
+        openedCount += 1;
+        void openAndReadPort(freeIdx, port);
+      }
+
+      if (openedCount === 0) {
+        const freeIdx = runtimesRef.current.findIndex((rt) => !rt.port);
+        if (freeIdx !== -1) {
+          const port = await navigator.serial.requestPort();
+          await openAndReadPort(freeIdx, port);
+        }
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Failed to connect COM ports.";
+      if (!msg.toLowerCase().includes("no port selected")) {
+        setError(msg);
+      }
+    }
+  }, [isSupported, openAndReadPort]);
+
+  const disconnectAllSlots = useCallback(async () => {
+    setError(null);
+    await Promise.all(
+      Array.from({ length: SLOT_COUNT }, (_, idx) => disconnectSlot(idx)),
+    );
+  }, [disconnectSlot]);
+
   // Auto-connect to previously authorized COM ports when Operator is active
   useEffect(() => {
     if (!autoConnect || !isSupported || !navigator.serial) return;
@@ -322,6 +371,7 @@ export function useSixLcdStations(autoConnect = false) {
   }, []);
 
   const anyConnected = slots.some((s) => s.isConnected);
+  const allConnected = slots.every((s) => s.isConnected);
 
   return {
     isSupported,
@@ -329,8 +379,11 @@ export function useSixLcdStations(autoConnect = false) {
     setBaudRate,
     slots,
     anyConnected,
+    allConnected,
     error,
     connectSlot,
     disconnectSlot,
+    connectAllSlots,
+    disconnectAllSlots,
   };
 }

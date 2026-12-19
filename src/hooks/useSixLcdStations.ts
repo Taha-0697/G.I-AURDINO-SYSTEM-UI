@@ -81,6 +81,33 @@ function formatPortLabel(port: SerialPort): string {
   return "USB Serial Port";
 }
 
+const COM_STORAGE_PREFIX = "gi_com_label_";
+
+function getPortStorageKey(port: SerialPort | null, slotIndex: number): string {
+  try {
+    const info = port?.getInfo?.();
+    if (info?.usbVendorId !== undefined) {
+      const vid = info.usbVendorId.toString(16).toUpperCase().padStart(4, "0");
+      const pid =
+        info.usbProductId !== undefined
+          ? info.usbProductId.toString(16).toUpperCase().padStart(4, "0")
+          : "0000";
+      return `${COM_STORAGE_PREFIX}${vid}_${pid}_slot${slotIndex}`;
+    }
+  } catch {
+    // Ignore getInfo errors
+  }
+  return `${COM_STORAGE_PREFIX}slot${slotIndex}`;
+}
+
+function normalizeComNumber(raw: string): string {
+  const cleaned = raw.trim().toUpperCase().replace(/\s+/g, "");
+  if (!cleaned) return "";
+  if (/^\d+$/.test(cleaned)) return `COM${cleaned}`;
+  if (/^COM\d+$/.test(cleaned)) return cleaned;
+  return cleaned.slice(0, 10);
+}
+
 export function useSixLcdStations() {
   const [isSupported] = useState<boolean>(
     () => typeof navigator !== "undefined" && "serial" in navigator,
@@ -221,6 +248,7 @@ export function useSixLcdStations() {
               ...slot,
               isConnected: false,
               portName: undefined,
+              comNumber: undefined,
               lastSerialLine: undefined,
               lastSerialLines: undefined,
               rawLcdLines: undefined,
@@ -274,6 +302,15 @@ export function useSixLcdStations() {
         }
 
         const portLabel = formatPortLabel(port);
+        let savedCom: string | undefined;
+        try {
+          const stored = window.localStorage.getItem(
+            getPortStorageKey(port, slotIndex),
+          );
+          if (stored) savedCom = stored;
+        } catch {
+          // Ignore storage errors
+        }
 
         setSlots((prev) =>
           prev.map((slot, idx) =>
@@ -283,6 +320,7 @@ export function useSixLcdStations() {
                   isConnected: true,
                   isSimulating: false,
                   portName: portLabel,
+                  comNumber: savedCom,
                 }
               : slot,
           ),
@@ -415,6 +453,28 @@ export function useSixLcdStations() {
     );
   }, [disconnectSlot]);
 
+  const setSlotComNumber = useCallback((slotIndex: number, rawCom: string) => {
+    const normalized = normalizeComNumber(rawCom);
+    const rt = runtimesRef.current[slotIndex];
+    try {
+      const key = getPortStorageKey(rt.port, slotIndex);
+      if (normalized) {
+        window.localStorage.setItem(key, normalized);
+      } else {
+        window.localStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    setSlots((prev) =>
+      prev.map((slot, idx) =>
+        idx === slotIndex
+          ? { ...slot, comNumber: normalized || undefined }
+          : slot,
+      ),
+    );
+  }, []);
+
   useEffect(() => {
     const currentRuntimes = runtimesRef.current;
     return () => {
@@ -439,5 +499,6 @@ export function useSixLcdStations() {
     disconnectSlot,
     connectAllSlots,
     disconnectAllSlots,
+    setSlotComNumber,
   };
 }

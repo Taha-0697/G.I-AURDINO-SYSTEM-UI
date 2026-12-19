@@ -1,4 +1,5 @@
-import { Plug, PlugZap } from "lucide-react";
+import { useState } from "react";
+import { Pencil, Plug, PlugZap } from "lucide-react";
 import type { LcdTheme, TestState } from "../types/arduino";
 
 interface LcdDisplayProps {
@@ -12,12 +13,14 @@ interface LcdDisplayProps {
   isSupported?: boolean;
   isMirroring?: boolean;
   portName?: string;
+  comNumber?: string;
   lastSerialLine?: string;
   lastSerialLines?: string[];
   passCount?: number;
   failCount?: number;
   onConnect?: () => void;
   onDisconnect?: () => void;
+  onSetComNumber?: (com: string) => void;
 }
 
 export function LcdDisplay({
@@ -31,14 +34,28 @@ export function LcdDisplay({
   isSupported = false,
   isMirroring = false,
   portName,
+  comNumber,
   lastSerialLine,
   lastSerialLines,
   passCount,
   failCount,
   onConnect,
   onDisconnect,
+  onSetComNumber,
 }: LcdDisplayProps) {
   const isGreen = theme === "green";
+  const [editingCom, setEditingCom] = useState(false);
+  const [comDraft, setComDraft] = useState("");
+
+  const handleOpenComEdit = () => {
+    setComDraft(comNumber ?? "");
+    setEditingCom(true);
+  };
+
+  const handleSaveCom = () => {
+    onSetComNumber?.(comDraft);
+    setEditingCom(false);
+  };
 
   return (
     <section className="panel lcd-panel">
@@ -109,14 +126,51 @@ export function LcdDisplay({
         </div>
 
         <div className="lcd-pcb-footer">
-          <span>
-            {isConnected
-              ? portName
-                ? `COM · ${portName}`
-                : "USB COM CONNECTED"
-              : isSimulating
-                ? "DEMO ACTIVE"
-                : "STANDBY · 20×4"}
+          <span className="lcd-com-status">
+            {isConnected ? (
+              editingCom && !isMirroring && onSetComNumber ? (
+                <form
+                  className="lcd-com-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleSaveCom();
+                  }}
+                >
+                  <input
+                    type="text"
+                    className="lcd-com-input"
+                    value={comDraft}
+                    onChange={(e) => setComDraft(e.target.value)}
+                    placeholder="e.g. COM5"
+                    aria-label="COM port number"
+                    autoFocus
+                    onBlur={handleSaveCom}
+                  />
+                </form>
+              ) : (
+                <>
+                  <span>
+                    {comNumber ? `${comNumber} CONNECTED` : "USB COM CONNECTED"}
+                    {portName ? ` · ${portName}` : ""}
+                  </span>
+                  {!isMirroring && onSetComNumber && (
+                    <button
+                      type="button"
+                      className="lcd-com-edit-btn"
+                      onClick={handleOpenComEdit}
+                      title="Set COM port number (e.g. COM5)"
+                    >
+                      <Pencil size={10} />
+                      {comNumber ? "Edit" : "Set COM#"}
+                    </button>
+                  )}
+                </>
+              )
+            ) : isSimulating ? (
+              "DEMO ACTIVE"
+            ) : (
+              "STANDBY · 20×4"
+            )}
           </span>
           {passCount !== undefined && failCount !== undefined && isActive ? (
             <span className="lcd-pf-pills">

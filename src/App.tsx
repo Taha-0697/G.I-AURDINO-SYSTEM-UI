@@ -97,6 +97,7 @@ export function App() {
     disconnectSlot,
     connectAllSlots,
     disconnectAllSlots,
+    setSlotComNumber,
   } = useSixLcdStations();
 
   const [lcdTheme, setLcdTheme] = useState<LcdTheme>("green");
@@ -604,6 +605,7 @@ export function App() {
                 isSupported={isSupported}
                 isMirroring={isAdmin || effectiveMirroring}
                 portName={slot.portName}
+                comNumber={slot.comNumber}
                 lastSerialLine={slot.lastSerialLine}
                 lastSerialLines={slot.lastSerialLines}
                 passCount={slotPass}
@@ -613,6 +615,11 @@ export function App() {
                 }
                 onDisconnect={
                   isOperator ? () => disconnectSlot(slot.id - 1) : undefined
+                }
+                onSetComNumber={
+                  isOperator
+                    ? (com) => setSlotComNumber(slot.id - 1, com)
+                    : undefined
                 }
               />
             );

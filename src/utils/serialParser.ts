@@ -8,7 +8,18 @@ import type {
 const STATE_REGEX =
   /\[STATE:\s*([A-Z0-9_]+)\]\s*Voltage:\s*([\d.-]+)V\s*\|\s*Current:\s*([\d.-]+)A\s*\|\s*Power:\s*([\d.-]+)W(?:\s*\|\s*R1:\s*(ON|OFF)\s*\|\s*R2:\s*(ON|OFF))?/i;
 
+const DIAGNOSTIC_STATE_REGEX =
+  /State:\s*(\d+)\s*\|\s*Bus:\s*([\d.-]+)V\s*Shunt:\s*([\d.-]+)mV\s*I:\s*([\d.-]+)A\s*P:\s*([\d.-]+)W\s*TestRelay:\s*(ON|OFF)/i;
+
 const LCD_ROW_REGEX = /LCD([0-3]):(.*)$/i;
+
+const NUMERIC_STATE_MAP: Record<number, TestState> = {
+  0: "IDLE",
+  1: "TEST_18W_FLICKER",
+  2: "TEST_18W_STEADY",
+  3: "PASS",
+  4: "FAIL",
+};
 
 const VALID_STATES = new Set<TestState>([
   "IDLE",
@@ -56,14 +67,71 @@ export function parseSerialLine(line: string): ParsedLineResult {
     const rawText = lcdMatch[2].trim();
     const text = lcdMatch[2].slice(0, 20).padEnd(20, " ");
     const pfMatch = rawText.match(/\bP:(\d+)\s+F:(\d+)/i);
+
+    let inferredState: TestState | undefined;
+    if (row === 0) {
+      const upper = rawText.toUpperCase();
+      if (upper.includes("OVERALL: OK") || upper.includes(": OK")) {
+        inferredState = "PASS";
+      } else if (upper.includes("OVERALL: NG") || upper.includes(": NG")) {
+        inferredState = "FAIL";
+      } else if (upper.includes("TESTING:") && upper.includes("5W")) {
+        inferredState = "TEST_5W_STEADY";
+      } else if (upper.includes("TESTING:")) {
+        inferredState = "TEST_18W_STEADY";
+      } else if (
+        upper.includes("BULB TESTER") ||
+        upper.includes("SYSTEM STOPPED")
+      ) {
+        inferredState = "IDLE";
+      }
+    }
+
     return {
       lcdRowUpdate: { row, text },
+      newState: inferredState,
+      telemetryPatch: inferredState
+        ? {
+            state: inferredState,
+            passRelay: inferredState === "PASS",
+            failRelay: inferredState === "FAIL",
+            alarmRelay: inferredState === "FAIL",
+          }
+        : undefined,
       countersPatch: pfMatch
         ? {
             passCount: Number.parseInt(pfMatch[1], 10),
             failCount: Number.parseInt(pfMatch[2], 10),
           }
         : undefined,
+    };
+  }
+
+  const diagMatch = trimmed.match(DIAGNOSTIC_STATE_REGEX);
+  if (diagMatch) {
+    const stateNum = Number.parseInt(diagMatch[1], 10);
+    const state: TestState = NUMERIC_STATE_MAP[stateNum] ?? "IDLE";
+    const busV = Number.parseFloat(diagMatch[2]) || 0;
+    const shuntMV = Number.parseFloat(diagMatch[3]) || 0;
+    const rawI = Number.parseFloat(diagMatch[4]) || 0;
+    const current = rawI < 0 ? 0 : rawI;
+    const voltage = busV + shuntMV / 1000;
+    const watts = Number.parseFloat(diagMatch[5]) || voltage * current;
+    const relay1 = diagMatch[6].toUpperCase() === "ON";
+
+    return {
+      newState: state,
+      telemetryPatch: {
+        state,
+        voltage,
+        current,
+        watts,
+        relay1,
+        relay2: false,
+        passRelay: state === "PASS",
+        failRelay: state === "FAIL",
+        alarmRelay: state === "FAIL",
+      },
     };
   }
 
@@ -146,7 +214,10 @@ export function updateCountersFromTransition(
     updated.pass18W += 1;
   } else if (prevState === "TEST_5W_STEADY" && nextState === "TEST_COMBINED") {
     updated.pass5W += 1;
-  } else if (prevState === "TEST_COMBINED" && nextState === "PASS") {
+  } else if (
+    (prevState === "TEST_COMBINED" || prevState === "TEST_18W_STEADY") &&
+    nextState === "PASS"
+  ) {
     updated.passCount += 1;
   } else if (nextState === "FAIL") {
     updated.failCount += 1;

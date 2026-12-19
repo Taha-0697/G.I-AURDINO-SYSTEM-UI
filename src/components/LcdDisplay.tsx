@@ -139,9 +139,7 @@ export function LcdDisplay({
             {lastSerialLines && lastSerialLines.length > 0 ? (
               lastSerialLines.map((rxLine, i) => <code key={i}>{rxLine}</code>)
             ) : (
-              <code>
-                {lastSerialLine || "Waiting for serial data (9600 baud)..."}
-              </code>
+              <code>{lastSerialLine || "Waiting for serial data..."}</code>
             )}
           </div>
         </div>

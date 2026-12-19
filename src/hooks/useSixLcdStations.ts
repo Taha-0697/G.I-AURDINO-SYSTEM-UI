@@ -201,7 +201,7 @@ export function useSixLcdStations(autoConnect = false) {
       try {
         await port.setSignals({
           dataTerminalReady: true,
-          requestToSend: true,
+          requestToSend: false,
         });
       } catch {
         // Ignore if adapter does not support setSignals
@@ -235,8 +235,21 @@ export function useSixLcdStations(autoConnect = false) {
                 buffer += decoder.decode(value, { stream: true });
                 const lines = buffer.split(/\r?\n|\r/);
                 buffer = lines.pop() ?? "";
-                for (const line of lines) {
-                  processSlotLine(slotIndex, line);
+                if (lines.length > 0) {
+                  for (const line of lines) {
+                    processSlotLine(slotIndex, line);
+                  }
+                } else if (buffer.trim()) {
+                  const preview = buffer.replace(/[^\x20-\x7E]/g, "").trim();
+                  if (preview) {
+                    setSlots((prev) =>
+                      prev.map((slot, idx) =>
+                        idx === slotIndex
+                          ? { ...slot, lastSerialLine: preview }
+                          : slot,
+                      ),
+                    );
+                  }
                 }
               }
             }

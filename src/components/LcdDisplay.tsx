@@ -11,6 +11,7 @@ interface LcdDisplayProps {
   isSimulating?: boolean;
   isSupported?: boolean;
   isMirroring?: boolean;
+  portName?: string;
   lastSerialLine?: string;
   lastSerialLines?: string[];
   passCount?: number;
@@ -29,6 +30,7 @@ export function LcdDisplay({
   isSimulating = false,
   isSupported = false,
   isMirroring = false,
+  portName,
   lastSerialLine,
   lastSerialLines,
   passCount,
@@ -109,7 +111,9 @@ export function LcdDisplay({
         <div className="lcd-pcb-footer">
           <span>
             {isConnected
-              ? "USB COM CONNECTED"
+              ? portName
+                ? `COM · ${portName}`
+                : "USB COM CONNECTED"
               : isSimulating
                 ? "DEMO ACTIVE"
                 : "STANDBY · 20×4"}

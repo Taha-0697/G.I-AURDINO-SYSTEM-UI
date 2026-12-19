@@ -55,6 +55,7 @@ export interface LcdSlotData {
   label: string;
   isConnected: boolean;
   isSimulating: boolean;
+  portName?: string;
   telemetry: TelemetryData;
   counters: Counters;
   failMessage: string | null;

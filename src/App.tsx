@@ -97,7 +97,7 @@ export function App() {
     disconnectSlot,
     connectAllSlots,
     disconnectAllSlots,
-  } = useSixLcdStations(isOperator);
+  } = useSixLcdStations();
 
   const [lcdTheme, setLcdTheme] = useState<LcdTheme>("green");
   const [copiedLink, setCopiedLink] = useState(false);
@@ -603,6 +603,7 @@ export function App() {
                 isSimulating={slot.isSimulating}
                 isSupported={isSupported}
                 isMirroring={isAdmin || effectiveMirroring}
+                portName={slot.portName}
                 lastSerialLine={slot.lastSerialLine}
                 lastSerialLines={slot.lastSerialLines}
                 passCount={slotPass}

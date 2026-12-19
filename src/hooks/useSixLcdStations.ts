@@ -54,7 +54,34 @@ interface PortRuntime {
   failMessage: string | null;
 }
 
-export function useSixLcdStations(autoConnect = false) {
+const USB_VENDOR_NAMES: Record<number, string> = {
+  0x2341: "Arduino",
+  0x2a03: "Arduino",
+  0x1a86: "CH340",
+  0x10c4: "CP210x",
+  0x0403: "FTDI",
+  0x067b: "Prolific",
+};
+
+function formatPortLabel(port: SerialPort): string {
+  try {
+    const info = port.getInfo?.();
+    if (info?.usbVendorId !== undefined) {
+      const vid = info.usbVendorId.toString(16).toUpperCase().padStart(4, "0");
+      const pid =
+        info.usbProductId !== undefined
+          ? info.usbProductId.toString(16).toUpperCase().padStart(4, "0")
+          : "0000";
+      const vendor = USB_VENDOR_NAMES[info.usbVendorId] ?? "USB Serial";
+      return `${vendor} (${vid}:${pid})`;
+    }
+  } catch {
+    // Ignore getInfo errors
+  }
+  return "USB Serial Port";
+}
+
+export function useSixLcdStations() {
   const [isSupported] = useState<boolean>(
     () => typeof navigator !== "undefined" && "serial" in navigator,
   );
@@ -181,6 +208,7 @@ export function useSixLcdStations(autoConnect = false) {
           ? {
               ...slot,
               isConnected: false,
+              portName: undefined,
               lastSerialLine: undefined,
               lastSerialLines: undefined,
               rawLcdLines: undefined,
@@ -212,10 +240,17 @@ export function useSixLcdStations(autoConnect = false) {
       rt.prevState = "IDLE";
       rt.failMessage = null;
 
+      const portLabel = formatPortLabel(port);
+
       setSlots((prev) =>
         prev.map((slot, idx) =>
           idx === slotIndex
-            ? { ...slot, isConnected: true, isSimulating: false }
+            ? {
+                ...slot,
+                isConnected: true,
+                isSimulating: false,
+                portName: portLabel,
+              }
             : slot,
         ),
       );
@@ -340,39 +375,6 @@ export function useSixLcdStations(autoConnect = false) {
       Array.from({ length: SLOT_COUNT }, (_, idx) => disconnectSlot(idx)),
     );
   }, [disconnectSlot]);
-
-  // Auto-connect to previously authorized COM ports when Operator is active
-  useEffect(() => {
-    if (!autoConnect || !isSupported || !navigator.serial) return;
-
-    const serial = navigator.serial;
-    let cancelled = false;
-
-    const tryAutoConnect = async () => {
-      try {
-        const ports = await serial.getPorts();
-        if (cancelled) return;
-        for (const port of ports) {
-          const alreadyOpen = runtimesRef.current.some(
-            (rt) => rt.port === port && rt.keepReading,
-          );
-          if (alreadyOpen) continue;
-          const freeIdx = runtimesRef.current.findIndex((rt) => !rt.port);
-          if (freeIdx === -1) break;
-          void openAndReadPort(freeIdx, port);
-        }
-      } catch {
-        // Ignore auto-connect errors
-      }
-    };
-
-    void tryAutoConnect();
-    serial.addEventListener("connect", tryAutoConnect);
-    return () => {
-      cancelled = true;
-      serial.removeEventListener("connect", tryAutoConnect);
-    };
-  }, [autoConnect, isSupported, openAndReadPort]);
 
   useEffect(() => {
     const currentRuntimes = runtimesRef.current;

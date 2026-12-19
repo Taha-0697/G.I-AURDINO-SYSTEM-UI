@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pencil, Plug, PlugZap } from "lucide-react";
+import { Pencil } from "lucide-react";
 import type { LcdTheme, TestState } from "../types/arduino";
 
 interface LcdDisplayProps {
@@ -10,7 +10,6 @@ interface LcdDisplayProps {
   isActive: boolean;
   isConnected?: boolean;
   isSimulating?: boolean;
-  isSupported?: boolean;
   isMirroring?: boolean;
   portName?: string;
   comNumber?: string;
@@ -18,8 +17,6 @@ interface LcdDisplayProps {
   lastSerialLines?: string[];
   passCount?: number;
   failCount?: number;
-  onConnect?: () => void;
-  onDisconnect?: () => void;
   onSetComNumber?: (com: string) => void;
 }
 
@@ -31,7 +28,6 @@ export function LcdDisplay({
   isActive,
   isConnected = false,
   isSimulating = false,
-  isSupported = false,
   isMirroring = false,
   portName,
   comNumber,
@@ -39,8 +35,6 @@ export function LcdDisplay({
   lastSerialLines,
   passCount,
   failCount,
-  onConnect,
-  onDisconnect,
   onSetComNumber,
 }: LcdDisplayProps) {
   const isGreen = theme === "green";
@@ -71,34 +65,6 @@ export function LcdDisplay({
           <span className={`state-pill state-${state.toLowerCase()}`}>
             {state.replace(/_/g, " ")}
           </span>
-          {!isMirroring &&
-            (onConnect || onDisconnect) &&
-            (!isConnected ? (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={onConnect}
-                disabled={!isSupported}
-                title={
-                  isSupported
-                    ? `Connect ${title} COM port`
-                    : "Web Serial requires Chrome or Edge"
-                }
-              >
-                <Plug size={13} />
-                COM
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-danger btn-sm"
-                onClick={onDisconnect}
-                title={`Disconnect ${title}`}
-              >
-                <PlugZap size={13} />
-                Stop
-              </button>
-            ))}
         </div>
       </div>
 

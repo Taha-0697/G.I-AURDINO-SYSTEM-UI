@@ -186,7 +186,7 @@ async function detectWindowsComNumber(
   return undefined;
 }
 
-export function useSixLcdStations() {
+export function useSixLcdStations(autoDetect = false) {
   const [isSupported] = useState<boolean>(
     () => typeof navigator !== "undefined" && "serial" in navigator,
   );
@@ -503,31 +503,6 @@ export function useSixLcdStations() {
     [baudRate, disconnectSlot, processSlotLine],
   );
 
-  const connectSlot = useCallback(
-    async (slotIndex: number) => {
-      setError(null);
-      if (!isSupported || !navigator.serial) {
-        setError(
-          "Web Serial API is not supported in this browser. Use Chrome or Edge on desktop.",
-        );
-        return;
-      }
-
-      try {
-        const port = await navigator.serial.requestPort();
-        await openAndReadPort(slotIndex, port);
-      } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : "Failed to open serial port.";
-        if (!msg.toLowerCase().includes("no port selected")) {
-          setError(msg);
-        }
-        await disconnectSlot(slotIndex);
-      }
-    },
-    [disconnectSlot, isSupported, openAndReadPort],
-  );
-
   const connectAllSlots = useCallback(async () => {
     setError(null);
     if (!isSupported || !navigator.serial) {
@@ -646,13 +621,6 @@ export function useSixLcdStations() {
     }
   }, [disconnectSlot, isSupported, openAndReadPort]);
 
-  const disconnectAllSlots = useCallback(async () => {
-    setError(null);
-    await Promise.all(
-      Array.from({ length: SLOT_COUNT }, (_, idx) => disconnectSlot(idx)),
-    );
-  }, [disconnectSlot]);
-
   const setSlotComNumber = useCallback((slotIndex: number, rawCom: string) => {
     const normalized = normalizeComNumber(rawCom);
     const rt = runtimesRef.current[slotIndex];
@@ -674,6 +642,80 @@ export function useSixLcdStations() {
       ),
     );
   }, []);
+
+  const pairNewArduino = useCallback(async () => {
+    setError(null);
+    if (!isSupported || !navigator.serial) {
+      setError(
+        "Web Serial API is not supported in this browser. Use Chrome or Edge on desktop.",
+      );
+      return;
+    }
+
+    try {
+      const port = await navigator.serial.requestPort();
+      const alreadyOpen = runtimesRef.current.some(
+        (rt) => rt.port === port && rt.keepReading,
+      );
+      if (alreadyOpen) return;
+      const freeIdx = runtimesRef.current.findIndex((rt) => !rt.port);
+      if (freeIdx !== -1) {
+        await openAndReadPort(freeIdx, port);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Failed to pair USB Arduino.";
+      if (!msg.toLowerCase().includes("no port selected")) {
+        setError(msg);
+      }
+    }
+  }, [isSupported, openAndReadPort]);
+
+  // Auto-detect and connect all authorized Arduinos on mount & USB plug/unplug
+  useEffect(() => {
+    if (!autoDetect || !isSupported || !navigator.serial) return;
+
+    const serial = navigator.serial;
+    let cancelled = false;
+
+    const syncAuthorizedPorts = async () => {
+      if (cancelled) return;
+      try {
+        const ports = await serial.getPorts();
+        if (cancelled || ports.length === 0) return;
+        const hasNewPort = ports.some(
+          (port) =>
+            !runtimesRef.current.some(
+              (rt) => rt.port === port && rt.keepReading,
+            ),
+        );
+        if (hasNewPort) {
+          await connectAllSlots();
+        }
+      } catch {
+        // Ignore auto-detect errors
+      }
+    };
+
+    const handleUsbDisconnect = (event: Event) => {
+      const targetPort = (event as Event & { target?: SerialPort }).target;
+      if (!targetPort) return;
+      const idx = runtimesRef.current.findIndex((rt) => rt.port === targetPort);
+      if (idx !== -1) {
+        void disconnectSlot(idx);
+      }
+    };
+
+    void syncAuthorizedPorts();
+    serial.addEventListener("connect", syncAuthorizedPorts);
+    serial.addEventListener("disconnect", handleUsbDisconnect);
+
+    return () => {
+      cancelled = true;
+      serial.removeEventListener("connect", syncAuthorizedPorts);
+      serial.removeEventListener("disconnect", handleUsbDisconnect);
+    };
+  }, [autoDetect, isSupported, connectAllSlots, disconnectSlot]);
 
   useEffect(() => {
     const currentRuntimes = runtimesRef.current;
@@ -697,10 +739,7 @@ export function useSixLcdStations() {
     anyConnected,
     allConnected,
     error,
-    connectSlot,
-    disconnectSlot,
-    connectAllSlots,
-    disconnectAllSlots,
+    pairNewArduino,
     setSlotComNumber,
   };
 }

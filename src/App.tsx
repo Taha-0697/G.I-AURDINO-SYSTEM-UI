@@ -8,7 +8,6 @@ import {
   Loader2,
   LogOut,
   Plug,
-  PlugZap,
   Radio,
   Share2,
   ShieldCheck,
@@ -96,12 +95,9 @@ export function App() {
     anyConnected,
     allConnected,
     error,
-    connectSlot,
-    disconnectSlot,
-    connectAllSlots,
-    disconnectAllSlots,
+    pairNewArduino,
     setSlotComNumber,
-  } = useSixLcdStations();
+  } = useSixLcdStations(isOperator);
 
   const [lcdTheme, setLcdTheme] = useState<LcdTheme>("green");
   const [copiedLink, setCopiedLink] = useState(false);
@@ -336,32 +332,22 @@ export function App() {
                 </select>
               </label>
 
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={connectAllSlots}
-                disabled={!isSupported || allConnected || isConnectingAll}
-                title="Connect all authorized Arduino COM ports (or add a new COM port)"
-              >
-                {isConnectingAll ? (
-                  <Loader2 size={15} className="spin-icon" />
-                ) : (
-                  <Plug size={15} />
-                )}
-                {isConnectingAll
-                  ? `Connecting (${connectProgress.connected}/${connectProgress.total})`
-                  : "Connect All"}
-              </button>
-
-              {anyConnected && (
+              {!allConnected && (
                 <button
                   type="button"
-                  className="btn btn-danger"
-                  onClick={disconnectAllSlots}
-                  title="Disconnect all active COM ports"
+                  className="btn btn-primary"
+                  onClick={pairNewArduino}
+                  disabled={!isSupported || isConnectingAll}
+                  title="Grant browser permission once for a new Arduino USB cable; paired Arduinos auto-connect automatically"
                 >
-                  <PlugZap size={15} />
-                  Disconnect All
+                  {isConnectingAll ? (
+                    <Loader2 size={15} className="spin-icon" />
+                  ) : (
+                    <Plug size={15} />
+                  )}
+                  {isConnectingAll
+                    ? `Auto-Connecting (${connectProgress.connected}/${connectProgress.total})`
+                    : "Pair USB Arduino"}
                 </button>
               )}
 
@@ -647,7 +633,6 @@ export function App() {
                 isActive={slot.isConnected || slot.isSimulating}
                 isConnected={slot.isConnected}
                 isSimulating={slot.isSimulating}
-                isSupported={isSupported}
                 isMirroring={isAdmin || effectiveMirroring}
                 portName={slot.portName}
                 comNumber={slot.comNumber}
@@ -655,12 +640,6 @@ export function App() {
                 lastSerialLines={slot.lastSerialLines}
                 passCount={slotPass}
                 failCount={slotFail}
-                onConnect={
-                  isOperator ? () => connectSlot(slot.id - 1) : undefined
-                }
-                onDisconnect={
-                  isOperator ? () => disconnectSlot(slot.id - 1) : undefined
-                }
                 onSetComNumber={
                   isOperator
                     ? (com) => setSlotComNumber(slot.id - 1, com)
